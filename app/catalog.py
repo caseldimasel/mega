@@ -14,6 +14,7 @@ código no sabe de dónde vino.
 
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import logging
@@ -38,6 +39,16 @@ NO_DISPONIBLES = {"vendido", "reservado", "retirado", "baja", "archived", "draft
 
 # Etiquetas de Shopify con forma "clave:valor" (año:2022, km:28000, ubicacion:Madrid).
 TAG_PAIR = re.compile(r"^\s*([\w áéíóúñÁÉÍÓÚÑ_-]+?)\s*[:=]\s*(.+?)\s*$")
+
+# Líneas de especificación dentro de la descripción ("Kilómetros: 28.000").
+# El valor se limita a 60 caracteres para no confundir una frase con un dato.
+DESC_PAIR = re.compile(
+    r"^\s*[-•*]?\s*([A-Za-zÁÉÍÓÚÑáéíóúñ][\w áéíóúñÁÉÍÓÚÑ./()-]{1,28}?)\s*[:：]\s*(\S.{0,59})\s*$"
+)
+
+# Claves de la descripción o de los metafields que alimentan campos propios.
+CLAVES_UBICACION = ("ubicacion", "localidad", "ciudad", "provincia", "zona", "situacion")
+CLAVES_ANIO = ("ano", "anio", "year", "matriculacion", "fabricacion")
 
 
 @dataclass(frozen=True)
@@ -171,7 +182,37 @@ def _sin_stock(variant: dict[str, Any]) -> bool:
     return cantidad is not None and cantidad <= 0
 
 
-def _strip_html(raw: str, limit: int = 2000) -> str:
+def _specs_from_description(description: str) -> dict[str, str]:
+    """Saca los datos con forma «Clave: valor» de la descripción del anuncio.
+
+    Muchas fichas llevan la hoja de características en el cuerpo del texto en
+    vez de en etiquetas o metafields. El modelo lee la descripción entera de
+    todos modos, pero extraerlos también como datos hace que no se le pasen y
+    que sirvan para rellenar año y ubicación.
+    """
+    specs: dict[str, str] = {}
+    for line in description.split("\n"):
+        match = DESC_PAIR.match(line)
+        if not match:
+            continue
+        clave = _normalize(match.group(1)).strip().replace(" ", "_")
+        valor = match.group(2).strip()
+        # Una frase que acaba en punto rara vez es un dato de ficha.
+        if clave and valor and not valor.endswith("."):
+            specs.setdefault(clave, valor)
+    return specs
+
+
+def _pop_first(details: dict[str, Any], claves: tuple[str, ...]) -> Any:
+    """Extrae el primer valor presente de una lista de claves equivalentes."""
+    for clave in claves:
+        for key in list(details):
+            if _normalize(key).replace(" ", "_") == clave:
+                return details.pop(key)
+    return None
+
+
+def _strip_html(raw: str, limit: int = 3500) -> str:
     text = re.sub(r"<br\s*/?>|</p>|</li>", "\n", raw or "", flags=re.I)
     text = re.sub(r"<[^>]+>", " ", text)
     text = html.unescape(text)
@@ -255,6 +296,39 @@ def parse_shopify(product: dict[str, Any], public_domain: str = "") -> Anuncio:
     if product.get("vendor"):
         details.setdefault("marca", product["vendor"])
 
+    # Metafields, si se han traído: suelen ser donde vive la hoja de
+    # características cuando la tienda está bien montada.
+    for metafield in product.get("metafields") or []:
+        clave = str(metafield.get("key") or "").strip()
+        valor = metafield.get("value")
+        if clave and valor not in (None, "", []):
+            details.setdefault(clave.replace("_", " ").strip().lower(), valor)
+
+    description = _strip_html(product.get("body_html", ""))
+    for clave, valor in _specs_from_description(description).items():
+        details.setdefault(clave.replace("_", " "), valor)
+
+    # Opciones reales del producto (color, acabado…). Shopify mete siempre una
+    # opción "Title" con valor "Default Title" cuando no hay variantes reales.
+    for option in product.get("options") or []:
+        nombre = str(option.get("name") or "").strip()
+        valores = [v for v in (option.get("values") or []) if v and v != "Default Title"]
+        if nombre and nombre.lower() != "title" and valores:
+            details.setdefault(nombre.lower(), ", ".join(str(v) for v in valores))
+
+    if len(variants) > 1:
+        details.setdefault(
+            "variantes",
+            ", ".join(
+                f"{v.get('title', '?')} ({_euros(_to_float(v.get('price')) or 0)})"
+                for v in variants
+            ),
+        )
+
+    imagenes = product.get("images") or []
+    if imagenes:
+        details.setdefault("fotos publicadas", len(imagenes))
+
     handle = product.get("handle", "")
     url = f"https://{public_domain}/products/{handle}" if public_domain and handle else ""
 
@@ -277,16 +351,22 @@ def parse_shopify(product: dict[str, Any], public_domain: str = "") -> Anuncio:
     else:
         status = "disponible"
 
+    # Año y ubicación tienen campo propio, así que salen de `details` mirando
+    # todas las formas en que puede venir la clave (etiqueta, metafield o línea
+    # de la descripción).
+    ubicacion = _pop_first(details, CLAVES_UBICACION)
+    anio = _pop_first(details, CLAVES_ANIO)
+
     return Anuncio(
         ref=str(variant.get("sku") or handle or product.get("id") or "").strip(),
         category=_guess_category(product.get("product_type"), tags_raw, product.get("title")),
         title=str(product.get("title") or "").strip(),
         price=_to_float(variant.get("price")),
-        location=str(details.pop("ubicacion", "") or details.pop("localidad", "")).strip(),
-        year=_to_int(details.pop("año", None) or details.pop("anio", None) or details.pop("year", None)),
+        location=str(ubicacion or "").strip(),
+        year=_to_int(anio),
         status=status,
         url=url,
-        description=_strip_html(product.get("body_html", "")),
+        description=description,
         details=details,
     )
 
@@ -448,6 +528,8 @@ class CatalogService:
             response = await self._client.get(url, headers=headers)
             response.raise_for_status()
             productos = (response.json() or {}).get("products", [])
+            if settings.shopify_fetch_metafields:
+                await self._attach_metafields(productos, headers)
             anuncios.extend(parse_shopify(p, dominio) for p in productos)
 
             next_url = _shopify_next_page(response.headers.get("link", ""))
@@ -455,6 +537,34 @@ class CatalogService:
                 break
             url = next_url
         return anuncios
+
+    async def _attach_metafields(
+        self, productos: list[dict[str, Any]], headers: dict[str, str]
+    ) -> None:
+        """Añade los metafields a cada producto, en tandas para no saturar.
+
+        Shopify limita a 2 peticiones por segundo en REST, así que se piden de
+        ocho en ocho. Un fallo aquí no invalida el catálogo: el anuncio se queda
+        sin esos datos y el asistente dirá que no los tiene.
+        """
+        settings = self._settings
+        base = f"https://{settings.shopify_shop}/admin/api/{settings.shopify_api_version}"
+
+        async def fetch(producto: dict[str, Any]) -> None:
+            product_id = producto.get("id")
+            if not product_id:
+                return
+            try:
+                response = await self._client.get(
+                    f"{base}/products/{product_id}/metafields.json", headers=headers
+                )
+                response.raise_for_status()
+                producto["metafields"] = (response.json() or {}).get("metafields", [])
+            except Exception:  # noqa: BLE001
+                log.warning("Sin metafields para el producto %s", product_id)
+
+        for i in range(0, len(productos), 8):
+            await asyncio.gather(*(fetch(p) for p in productos[i : i + 8]))
 
     async def _load_api(self) -> list[dict[str, Any]]:
         headers = {}

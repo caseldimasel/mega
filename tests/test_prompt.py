@@ -90,6 +90,20 @@ def test_el_prompt_ofrece_la_visita_sin_imponerla():
     assert "no empujes la visita" in texto.lower()
 
 
+def test_el_prompt_pide_aprovechar_toda_la_ficha():
+    texto = _texto()
+    assert "Léela entera antes de responder" in texto
+    assert "Exprime la ficha" in texto
+
+
+def test_salir_del_paso_no_significa_inventar():
+    # El matiz importa: reconducir con lo que hay, sí; rellenar el hueco con
+    # algo plausible, jamás.
+    texto = _texto()
+    assert "nunca rellenar el hueco con algo" in texto.lower()
+    assert "Un «no lo sé» nunca se queda solo" in texto
+
+
 def test_el_prompt_prohibe_mezclar_anuncios():
     assert "Nunca uses información de otro anuncio" in _texto()
 

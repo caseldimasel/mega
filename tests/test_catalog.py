@@ -219,6 +219,76 @@ def test_shopify_la_etiqueta_manda_sobre_el_stock():
     assert reservado.status == "reservado"
 
 
+def test_shopify_extrae_las_caracteristicas_de_la_descripcion():
+    # Muchas fichas llevan la hoja de características en el cuerpo del anuncio,
+    # no en etiquetas ni metafields.
+    a = parse_shopify(
+        _producto_shopify(
+            tags="",
+            body_html=(
+                "<p>Kilómetros: 28.000</p>"
+                "<p>Color: Azul Zafiro</p>"
+                "<p>Cambio: Manual 6 velocidades</p>"
+                "<p>Año: 2019</p>"
+                "<p>Ubicación: Sevilla</p>"
+                "<p>Una unidad excepcional, cuidada al detalle.</p>"
+            ),
+        ),
+        "sidonia.es",
+    )
+    assert a.details["kilometros"] == "28.000"
+    assert a.details["color"] == "Azul Zafiro"
+    assert a.details["cambio"] == "Manual 6 velocidades"
+    # Año y ubicación tienen campo propio y salen de details.
+    assert a.year == 2019
+    assert a.location == "Sevilla"
+    # La prosa no se confunde con un dato.
+    assert not any("excepcional" in str(v) for v in a.details.values())
+
+
+def test_shopify_lee_los_metafields():
+    a = parse_shopify(
+        _producto_shopify(
+            metafields=[
+                {"key": "numero_propietarios", "value": "2"},
+                {"key": "libro_revisiones", "value": "Completo, sellado en oficial"},
+                {"key": "vacio", "value": ""},
+            ]
+        ),
+        "",
+    )
+    assert a.details["numero propietarios"] == "2"
+    assert a.details["libro revisiones"] == "Completo, sellado en oficial"
+    assert "vacio" not in a.details
+
+
+def test_shopify_recoge_opciones_y_fotos():
+    a = parse_shopify(
+        _producto_shopify(
+            options=[
+                {"name": "Title", "values": ["Default Title"]},
+                {"name": "Color", "values": ["Rojo", "Negro"]},
+            ],
+            images=[{"src": "a.jpg"}, {"src": "b.jpg"}, {"src": "c.jpg"}],
+        ),
+        "",
+    )
+    assert a.details["color"] == "Rojo, Negro"
+    assert a.details["fotos publicadas"] == 3
+    # La opción "Title / Default Title" de Shopify es ruido, no un dato.
+    assert "title" not in a.details
+
+
+def test_la_etiqueta_gana_al_dato_de_la_descripcion():
+    # Lo que el equipo pone a mano en una etiqueta es más fiable que lo que
+    # quedó escrito en el cuerpo del anuncio hace meses.
+    a = parse_shopify(
+        _producto_shopify(tags="ubicacion:Madrid", body_html="<p>Ubicación: Sevilla</p>"),
+        "",
+    )
+    assert a.location == "Madrid"
+
+
 def test_shopify_cae_al_handle_si_no_hay_sku():
     a = parse_shopify(_producto_shopify(variants=[{"price": "1000"}]), "sidonia.es")
     assert a.ref == "porsche-992-gt3-touring"

@@ -52,6 +52,11 @@ class Settings:
         default_factory=lambda: _env("SHOPIFY_API_VERSION", "2024-10")
     )
     shopify_public_domain: str = field(default_factory=lambda: _env("SHOPIFY_PUBLIC_DOMAIN"))
+    # Los metafields van en una llamada por producto, así que se activan sólo si
+    # ahí es donde tenéis la hoja de características.
+    shopify_fetch_metafields: bool = field(
+        default_factory=lambda: _env_bool("SHOPIFY_FETCH_METAFIELDS")
+    )
     catalog_api_url: str = field(default_factory=lambda: _env("CATALOG_API_URL"))
     catalog_api_token: str = field(default_factory=lambda: _env("CATALOG_API_TOKEN"))
     catalog_file: str = field(default_factory=lambda: _env("CATALOG_FILE", "data/catalog.json"))

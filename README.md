@@ -130,15 +130,34 @@ El mapeo de un producto a un anuncio es:
 | URL | `SHOPIFY_PUBLIC_DOMAIN/products/{handle}` |
 | Marca | `vendor` |
 
-**Convención de etiquetas.** Las etiquetas con forma `clave:valor` se convierten
-en datos de la ficha que el asistente puede citar:
+### De dónde saca los datos de cada coche
 
-```
-año:2022, km:9000, ubicacion:Madrid, eslora:18 m, habitaciones:5, nacional
-```
+El asistente busca las características en **cuatro sitios**, y le vale
+cualquiera — no hace falta que reorganicéis la tienda:
 
-`año` y `ubicacion` se reconocen como tales; el resto pasan a la ficha con su
-nombre. Las etiquetas sueltas (`nacional`) se agrupan como «etiquetas».
+1. **Etiquetas `clave:valor`** — lo más fiable, porque se ponen a mano:
+   ```
+   año:2022, km:9000, ubicacion:Madrid, eslora:18 m, habitaciones:5, nacional
+   ```
+   Las sueltas (`nacional`) se agrupan como «etiquetas».
+
+2. **Metafields** — si ahí tenéis la hoja de características, activad
+   `SHOPIFY_FETCH_METAFIELDS=true`. Cuesta una llamada extra por producto (van
+   en tandas de 8 para respetar el límite de Shopify), por eso no está activo
+   por defecto.
+
+3. **Líneas de la descripción** con forma `Kilómetros: 28.000`, `Color: Azul`,
+   `Cambio: Manual`. Se extraen automáticamente del cuerpo del anuncio. La
+   prosa no se confunde con datos: una línea que acaba en punto se ignora.
+
+4. **La descripción completa** (hasta 3.500 caracteres), que el modelo lee
+   entera. Aunque no detecte una línea como dato, la respuesta suele estar ahí.
+
+Además recoge opciones del producto (color, acabado), variantes con sus
+precios, número de fotos publicadas y el `vendor` como marca.
+
+Si el mismo dato aparece en varios sitios, **manda la etiqueta**: es lo que
+alguien puso a mano, frente a lo que quedó escrito en el anuncio hace meses.
 
 Las etiquetas `vendido` y `reservado` sacan el anuncio de los resultados de
 búsqueda, pero sigue consultable por referencia para poder decir que ya no está
@@ -281,7 +300,7 @@ en una app de pruebas.
 pytest
 ```
 
-62 pruebas sobre la lógica pura: firma del webhook, parseo de mensajes, troceo,
+68 pruebas sobre la lógica pura: firma del webhook, parseo de mensajes, troceo,
 mapeo de Shopify, filtros del catálogo, recorte del historial, construcción de
 los avisos al equipo, y coherencia entre el prompt y las herramientas (que el
 prompt no cite una herramienta que no existe, y que no haya herramientas que
