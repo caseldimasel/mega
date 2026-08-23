@@ -1,59 +1,148 @@
-# Chatbot de WhatsApp de Sidonia
+# Sidonia — Asistente comercial de WhatsApp
 
-Atiende WhatsApp resolviendo dos cosas:
+Atiende WhatsApp como un asesor comercial de Sidonia, no como una FAQ:
 
-- **Dudas de quien quiere vender** su coche, barco o casa con Sidonia: cómo
-  funciona el proceso, comisiones, plazos, papeleo.
-- **Consultas de quien quiere comprar**: qué hay en cartera ahora mismo, con
-  precios y características leídos en vivo del catálogo.
+- **Compradores** — responde sobre los anuncios publicados con datos leídos en
+  vivo de Shopify, organiza visitas, recoge ofertas y anota lo que haya que
+  consultar al propietario.
+- **Vendedores** — explica el modelo a éxito, recoge los pocos datos necesarios
+  para una primera valoración y traslada la oportunidad al equipo.
 
-Cuando no sabe algo, o el cliente quiere negociar, reservar o pagar, avisa a una
-persona del equipo por WhatsApp y se calla para no pisarla.
+Lo que no puede prometer, no lo promete: ni confirma visitas, ni acepta ofertas,
+ni gestiona reservas, ni da datos bancarios, ni inventa un porcentaje de
+comisión. Todo eso lo deriva a una persona.
 
 ## Cómo está montado
 
 ```
-WhatsApp  ──►  Cloud Run (este servicio)  ──►  Claude (Anthropic)
-                      │
-                      ├──► knowledge/*.md      cómo funciona Sidonia
-                      ├──► catálogo            dashboard o JSON local
-                      └──► Firestore           historial de conversación
+WhatsApp  ──►  Cloud Run  ──►  Claude ──┬──► Shopify        anuncios publicados
+                   │                    ├──► knowledge/*.md cómo funciona Sidonia
+                   │                    └──► ficha          lo que ya sabe del cliente
+                   ├──► Firestore       historial + ficha por número
+                   ├──► WhatsApp equipo avisos de lead, visita, oferta, consulta
+                   └──► LEADS_WEBHOOK   los mismos eventos, al dashboard
 ```
-
-El bot **no inventa**. Sólo afirma lo que está en `knowledge/` o lo que devuelve
-el catálogo. Todo lo demás lo deriva a una persona.
 
 | Fichero | Qué hace |
 |---|---|
-| `app/main.py` | Webhook de Meta: verifica firma, deduplica, responde 200 y trabaja en segundo plano |
-| `app/agent.py` | Prompt del sistema, herramientas y bucle de conversación con Claude |
-| `app/whatsapp.py` | Cliente de la Cloud API y parseo de webhooks |
-| `app/catalog.py` | Catálogo: dashboard por HTTP o `data/catalog.json` |
-| `app/conversations.py` | Historial por número (memoria o Firestore) |
-| `app/knowledge.py` | Carga los `.md` de `knowledge/` |
-| `knowledge/*.md` | **Lo que el bot sabe.** Se edita sin tocar código |
+| `app/prompt.py` | **El prompt maestro.** Identidad, tono, flujos y límites |
+| `app/tools.py` | Las 7 herramientas del asistente |
+| `app/agent.py` | Bucle de conversación con Claude |
+| `app/main.py` | Webhook de Meta: firma, deduplicación, respuesta 200 inmediata |
+| `app/catalog.py` | Anuncios: Shopify, API del dashboard o JSON local |
+| `app/leads.py` | Avisos al equipo y envío de eventos al dashboard |
+| `app/conversations.py` | Historial y ficha por número (memoria o Firestore) |
+| `knowledge/*.md` | **Los datos de Sidonia.** Se edita sin tocar código |
+
+### Las herramientas
+
+| Herramienta | Para qué |
+|---|---|
+| `buscar_anuncios` | Qué hay publicado que encaje con lo que pide |
+| `ver_anuncio` | Ficha completa de UN anuncio — única fuente válida de datos |
+| `actualizar_ficha` | Guarda lo que va sabiendo: activo, ubicación, precio, `lead_score` |
+| `anotar_pregunta_pendiente` | «Se lo preguntamos al propietario» → tarea real para el equipo |
+| `solicitar_visita` | Día y franja propuestos; **no** confirma la visita |
+| `registrar_oferta` | Recoge la oferta y avisa; **no** la acepta ni la rechaza |
+| `escalar_a_humano` | Reserva, pago, negociación, conflicto → persona, y el bot calla |
+
+La **ficha** es lo que evita el efecto formulario: si el cliente ya dijo que
+tiene un 992 GT3 de 2022 con 9.000 km en Madrid, eso queda guardado y no se
+vuelve a preguntar, aunque el historial se haya recortado. Sobrevive incluso a
+la caducidad de la conversación.
 
 ---
 
 ## ⚠️ Antes de dar el número a un cliente real
 
-Las plantillas de `knowledge/` vienen **sin rellenar**: todo lo que está entre
-`<<` y `>>` es un hueco. Mientras siga así, el bot dirá "eso lo confirma un
-compañero" en lugar de responder — que es lo correcto, pero no sirve de mucho.
+`knowledge/` tiene huecos marcados `<< >>`. Mientras sigan así, el asistente
+dirá «lo confirmo con el equipo» en lugar de responder — que es lo correcto,
+pero no resuelve.
 
-Rellenad por orden de importancia:
+Lo urgente:
 
-1. `knowledge/02-como-vendemos-tu-producto.md` — **la comisión y los plazos**.
-   Es lo que más van a preguntar.
-2. `knowledge/01-sidonia.md` — teléfono, dirección, horario.
-3. `knowledge/03-comprar-en-sidonia.md` — garantías, reservas, financiación.
-
-Para ver cuántos huecos quedan:
+1. **El porcentaje de comisión** (`02-vender-con-sidonia.md`). Sin esto sólo
+   puede decir la fórmula genérica: «una comisión sobre el precio final».
+2. **Teléfono, dirección y horario** (`01-sidonia.md`).
+3. Financiación, transporte, garantías y parte de pago (`03-comprar-en-sidonia.md`).
 
 ```bash
 curl https://TU-SERVICIO.run.app/health
-# → {"huecos_sin_rellenar": 47, ...}
+# → {"huecos_sin_rellenar": 12, "catalogo": "shopify", "anuncios": 34, ...}
 ```
+
+Lo que **ya está** recogido y el asistente sí explica: trabajo a éxito, sin
+cobro por desplazamiento ni grabación, comisión sobre el precio final, 60 días
+de exclusividad y contrato firmado antes de publicar nada.
+
+---
+
+## Conectar Shopify
+
+Hace falta una app privada (*Settings → Apps → Develop apps*) con el scope
+**`read_products`**, y su Admin API access token en `SHOPIFY_ACCESS_TOKEN`.
+
+El mapeo de un producto a un anuncio es:
+
+| Campo del anuncio | De dónde sale en Shopify |
+|---|---|
+| Referencia | SKU de la primera variante; si no hay, el `handle` |
+| Tipo | `product_type` (Coches / Embarcaciones / Propiedades) o etiquetas |
+| Título y precio | `title` y precio de la primera variante |
+| Descripción | `body_html`, limpiado de HTML |
+| URL | `SHOPIFY_PUBLIC_DOMAIN/products/{handle}` |
+| Marca | `vendor` |
+
+**Convención de etiquetas.** Las etiquetas con forma `clave:valor` se convierten
+en datos de la ficha que el asistente puede citar:
+
+```
+año:2022, km:9000, ubicacion:Madrid, eslora:18 m, habitaciones:5, nacional
+```
+
+`año` y `ubicacion` se reconocen como tales; el resto pasan a la ficha con su
+nombre. Las etiquetas sueltas (`nacional`) se agrupan como «etiquetas».
+
+Las etiquetas `vendido` y `reservado` sacan el anuncio de los resultados de
+búsqueda, pero sigue consultable por referencia para poder decir que ya no está
+disponible.
+
+> Este mapeo está hecho sobre la estructura estándar de Shopify. Si vuestros
+> anuncios usan metafields o una organización distinta, hay que ajustar
+> `parse_shopify()` en `app/catalog.py` — decidme cómo los tenéis montados.
+
+Sin Shopify, el bot usa `CATALOG_API_URL` y, en su defecto, `data/catalog.json`
+(hay un ejemplo en `data/catalog.example.json`).
+
+---
+
+## Preguntas pendientes y leads
+
+Cuando el asistente dice «se lo preguntamos al propietario», llama a
+`anotar_pregunta_pendiente` y eso genera un aviso real:
+
+```
+❓ CONSULTAR AL PROPIETARIO — REF-12
+
+Preguntar al propietario si el embrague del Ferrari Roma REF-12 se cambió y cuándo.
+El cliente espera respuesta.
+—
+Cliente: Pablo (+34600111222)
+Tipo: comprador
+Activo: Ferrari Roma 2021
+Prioridad: 🔴 muy_alta
+Abrir chat: https://wa.me/34600111222
+```
+
+El mismo evento se envía como JSON a `LEADS_WEBHOOK_URL` si la configuráis, para
+que quede registrado en el dashboard en vez de vivir sólo en un chat. El payload
+lleva `tipo` (`oferta`/`visita`/`escalado`/`pregunta`), `telefono`, `ficha` y los
+campos propios del evento.
+
+**Un escalado silencia al bot** durante `HANDOFF_MUTE_MINUTES` (60 por defecto),
+para que no se meta en medio mientras atiende una persona. Una visita o una
+pregunta pendiente **no** lo silencian: el equipo las resuelve en paralelo y el
+asistente sigue pudiendo responder otras dudas.
 
 ---
 
@@ -70,37 +159,33 @@ curl https://TU-SERVICIO.run.app/health
 4. Crea un **token permanente**: *Business Settings → Usuarios → Usuarios de
    sistema* → usuario con rol de administrador sobre la app → *Generar token*
    con los permisos `whatsapp_business_messaging` y
-   `whatsapp_business_management`. El token que sale en la pantalla de API Setup
-   caduca en 24 h y no vale para producción.
+   `whatsapp_business_management`. El token de la pantalla de API Setup caduca
+   en 24 h y no vale para producción.
 5. Copia la **clave secreta de la aplicación** (*Configuración → Básica*).
 
 ### 2. Secretos en Google Cloud
 
 ```bash
 PROJECT_ID=tu-proyecto
+SECRETS="whatsapp-verify-token whatsapp-access-token whatsapp-app-secret anthropic-api-key shopify-access-token"
 
-for s in whatsapp-verify-token whatsapp-access-token whatsapp-app-secret anthropic-api-key; do
+for s in $SECRETS; do
   gcloud secrets create "$s" --project "$PROJECT_ID" --replication-policy=automatic
 done
 
-# Y para cada uno:
 printf '%s' 'VALOR' | gcloud secrets versions add whatsapp-access-token \
   --project "$PROJECT_ID" --data-file=-
-```
 
-`whatsapp-verify-token` es una cadena que eliges tú; sólo la usa Meta para
-verificar el webhook al darlo de alta.
-
-Da acceso a la cuenta de servicio de Cloud Run:
-
-```bash
 NUM=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
-for s in whatsapp-verify-token whatsapp-access-token whatsapp-app-secret anthropic-api-key; do
+for s in $SECRETS; do
   gcloud secrets add-iam-policy-binding "$s" --project "$PROJECT_ID" \
     --member="serviceAccount:${NUM}-compute@developer.gserviceaccount.com" \
     --role=roles/secretmanager.secretAccessor
 done
 ```
+
+`whatsapp-verify-token` es una cadena que eliges tú; sólo la usa Meta al dar de
+alta el webhook.
 
 ### 3. Desplegar
 
@@ -108,6 +193,8 @@ done
 export PROJECT_ID=tu-proyecto
 export WHATSAPP_PHONE_NUMBER_ID=123456789012345
 export HANDOFF_NUMBERS=34600111222,34600333444   # sin '+'
+export SHOPIFY_SHOP=sidonia.myshopify.com
+export SHOPIFY_PUBLIC_DOMAIN=sidonia.es
 ./scripts/deploy.sh
 ```
 
@@ -119,39 +206,9 @@ En *WhatsApp → Configuration → Webhook*:
 - **Verify token**: el valor de `whatsapp-verify-token`
 - Suscríbete al campo **`messages`** (si no lo marcas, no llega nada).
 
-Meta llama al endpoint `GET /webhook` para verificar. Si falla, mira los logs:
-
 ```bash
 gcloud run services logs read sidonia-whatsapp-bot --region europe-southwest1 --limit 50
 ```
-
----
-
-## Conectar el catálogo al dashboard
-
-Mientras no haya endpoint, el bot lee `data/catalog.json`:
-
-```bash
-cp data/catalog.example.json data/catalog.json   # y edítalo
-```
-
-Cuando el dashboard exponga el catálogo, basta con definir `CATALOG_API_URL`
-(y `CATALOG_API_TOKEN` si va protegido). El endpoint debe devolver una lista de
-objetos JSON, o `{"items": [...]}`. Campos que se usan:
-
-| Campo | Alias aceptados | Obligatorio |
-|---|---|---|
-| `ref` | `id`, `reference`, `referencia` | recomendado |
-| `category` | `tipo`, `type` — coche / barco / casa | sí |
-| `title` | `titulo`, `nombre`, `name` | sí |
-| `price` | `precio` | recomendado |
-| `location` | `ubicacion`, `localidad`, `ciudad` | no |
-| `year` | `anio`, `año` | no |
-| `status` | `estado` — `vendido`/`retirado` se ocultan | no |
-| `url` | `link`, `enlace` | recomendado |
-
-Cualquier otro campo (`kilometros`, `eslora`, `habitaciones`…) se pasa al modelo
-tal cual, así que no hace falta tocar código para añadir datos nuevos.
 
 ---
 
@@ -168,12 +225,12 @@ set -a && source .env && set +a
 uvicorn app.main:app --reload --port 8080
 ```
 
-Con `DRY_RUN=true` el bot no envía nada a WhatsApp: escribe en el log lo que
-habría mandado. Útil para probar el prompt sin gastar mensajes.
+Con `DRY_RUN=true` no envía nada a WhatsApp: escribe en el log lo que habría
+mandado. Es la forma de probar el prompt sin gastar mensajes.
 
 Para que Meta llegue a tu máquina, expón el puerto con un túnel
-(`cloudflared tunnel --url http://localhost:8080` o ngrok) y pon esa URL como
-callback en una app de pruebas.
+(`cloudflared tunnel --url http://localhost:8080`) y usa esa URL como callback
+en una app de pruebas.
 
 ### Tests
 
@@ -181,33 +238,36 @@ callback en una app de pruebas.
 pytest
 ```
 
-Cubren la lógica pura: verificación de firma, parseo de webhooks, troceo de
-mensajes, filtros del catálogo y recorte del historial.
+50 pruebas sobre la lógica pura: firma del webhook, parseo de mensajes, troceo,
+mapeo de Shopify, filtros del catálogo, recorte del historial, construcción de
+los avisos al equipo, y coherencia entre el prompt y las herramientas (que el
+prompt no cite una herramienta que no existe, y que no haya herramientas que
+nunca se expliquen).
 
 ---
 
 ## Cosas que conviene saber
 
 **Ventana de 24 h.** WhatsApp sólo deja escribir texto libre en las 24 h
-siguientes al último mensaje del cliente. El bot siempre responde dentro de esa
-ventana, así que no le afecta. Sí afecta al aviso al equipo: si el comercial no
-ha escrito al bot en 24 h, el aviso falla. Por eso existe
-`HANDOFF_TEMPLATE_NAME` — crea una plantilla de utilidad en Meta y pon su
-nombre ahí.
+siguientes al último mensaje del cliente. El asistente siempre responde dentro
+de esa ventana. Sí afecta al aviso al equipo: si el comercial no ha escrito al
+bot en 24 h, el aviso falla. Por eso existe `HANDOFF_TEMPLATE_NAME` — crea una
+plantilla de utilidad en Meta y pon ahí su nombre.
 
-**Coste.** Se paga por dos lados: las conversaciones a Meta (tarifa de servicio
-en España) y los tokens a Anthropic. El prompt del sistema va con caché, así que
-a partir del segundo mensaje el conocimiento cuesta ~10 % de lo que costaría sin
-ella. El modelo se cambia con `CLAUDE_MODEL` sin tocar código; `claude-sonnet-5`
-sale más barato que el `claude-opus-5` que viene por defecto, a cambio de algo
-menos de finura en las respuestas.
+**Coste.** Se paga a Meta por conversación y a Anthropic por tokens. El prompt
+maestro es largo (~4.000 tokens) pero va con caché de contexto: a partir del
+segundo mensaje cuesta ~10 % de lo que costaría sin ella. Editar `prompt.py` o
+`knowledge/` invalida esa caché en el siguiente despliegue, lo cual es normal.
+`CLAUDE_MODEL` permite cambiar de modelo sin tocar código.
 
 **Escalado.** Con `CONVERSATION_BACKEND=memory` y más de una instancia, cada
-instancia tendría un historial distinto y el bot parecería desmemoriado. En
-Cloud Run usa `firestore` (es lo que hace `deploy.sh`).
+instancia tendría un historial distinto y el asistente parecería desmemoriado.
+En Cloud Run usa `firestore` (es lo que hace `deploy.sh`).
 
-**Audios y fotos.** No se procesan: el bot pide que se lo escriban. Transcribir
-notas de voz es un añadido razonable más adelante — la gente manda muchas.
+**Audios y fotos.** No se procesan: pide que se lo escriban. Transcribir notas
+de voz es un añadido razonable más adelante — en venta de coches y barcos la
+gente manda muchas.
 
-**Privacidad.** El historial se guarda 24 h y se borra solo. El bot tiene
-instrucción de no pedir ni repetir DNI, cuentas bancarias ni tarjetas.
+**Privacidad.** El historial caduca a las 24 h. La ficha del cliente se conserva
+para no repetir preguntas. El prompt prohíbe pedir o repetir DNI, cuentas
+bancarias y tarjetas.

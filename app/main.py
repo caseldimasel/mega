@@ -16,11 +16,12 @@ from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, Request, Response
 
-from .agent import Agent
+from .agent import Agent, AgentResult
 from .catalog import CatalogService
 from .config import get_settings
-from .conversations import Conversation, ConversationStore, build_store
+from .conversations import ConversationStore, build_store
 from .knowledge import unfilled_placeholders
+from .leads import LeadSink, build_events
 from .whatsapp import InboundMessage, WhatsAppClient, parse_inbound, verify_signature
 
 log = logging.getLogger(__name__)
@@ -28,8 +29,8 @@ log = logging.getLogger(__name__)
 # Un mensaje que no es texto (audio, foto, ubicación) recibe esto y ahí queda:
 # el bot no transcribe ni interpreta adjuntos.
 UNSUPPORTED_REPLY = (
-    "De momento sólo puedo leer mensajes de texto 🙏 Si me lo cuentas escrito, "
-    "te ayudo; y si prefieres, te llama alguien del equipo."
+    "De momento sólo puedo leer mensajes de texto. Si me lo cuentas escrito te "
+    "ayudo enseguida, y si lo prefieres te contacta alguien del equipo."
 )
 
 
@@ -40,6 +41,7 @@ class Services:
     catalog: CatalogService
     agent: Agent
     store: ConversationStore
+    leads: LeadSink
     # Evita procesar dos veces el mismo mensaje cuando Meta reintenta.
     seen: dict[str, float]
     locks: dict[str, asyncio.Lock]
@@ -65,14 +67,15 @@ async def lifespan(app: FastAPI):
     services.catalog = CatalogService(settings)
     services.agent = Agent(settings, services.catalog)
     services.store = build_store(settings)
+    services.leads = LeadSink(settings)
     services.seen = {}
     services.locks = {}
 
     huecos = unfilled_placeholders(services.agent.knowledge)
     if huecos:
         log.warning(
-            "La base de conocimiento tiene %d huecos sin rellenar. El bot dirá "
-            "que no sabe esas cosas hasta que los completéis.",
+            "La base de conocimiento tiene %d huecos sin rellenar. El asistente dirá "
+            "que lo confirma el equipo hasta que los completéis.",
             huecos,
         )
 
@@ -80,9 +83,10 @@ async def lifespan(app: FastAPI):
 
     await services.whatsapp.aclose()
     await services.catalog.aclose()
+    await services.leads.aclose()
 
 
-app = FastAPI(title="Sidonia WhatsApp Bot", lifespan=lifespan)
+app = FastAPI(title="Sidonia — Asistente comercial de WhatsApp", lifespan=lifespan)
 
 
 @app.get("/health")
@@ -92,6 +96,8 @@ async def health() -> dict[str, Any]:
         "status": "ok",
         "config_faltante": settings.missing_required(),
         "huecos_sin_rellenar": unfilled_placeholders(services.agent.knowledge),
+        "catalogo": services.catalog.source,
+        "anuncios": len(await services.catalog.get_all()),
         "modelo": settings.model,
         "dry_run": settings.dry_run,
     }
@@ -165,6 +171,7 @@ async def _handle_message(message: InboundMessage) -> None:
     if len(services.locks) > 5000:
         services.locks = {k: v for k, v in services.locks.items() if v.locked()}
     lock = services.locks.setdefault(message.from_number, asyncio.Lock())
+
     async with lock:
         conversation = await services.store.get(message.from_number)
 
@@ -181,54 +188,55 @@ async def _handle_message(message: InboundMessage) -> None:
         result = await services.agent.respond(
             history=conversation.messages,
             user_text=message.text,
+            ficha=conversation.ficha,
             profile_name=message.profile_name,
         )
 
         conversation.messages = result.messages
+        conversation.ficha = result.ficha
+        # Sólo un escalado silencia al bot. Una visita o una pregunta pendiente
+        # las gestiona el equipo en paralelo, y mientras tanto el asistente
+        # puede seguir resolviendo dudas.
         if result.escalate:
             conversation.muted_until = time.time() + settings.handoff_mute_minutes * 60
         await services.store.save(conversation)
 
         await services.whatsapp.send_text(message.from_number, result.reply)
 
-        if result.escalate:
-            await _notify_team(message, result.escalate, result.lead)
+        if result.needs_team:
+            await _notify_team(message, result)
 
 
-async def _notify_team(
-    message: InboundMessage,
-    escalate: dict[str, Any],
-    lead: dict[str, Any] | None,
-) -> None:
-    """Avisa por WhatsApp a las personas de guardia."""
+async def _notify_team(message: InboundMessage, result: AgentResult) -> None:
+    """Avisa al equipo por WhatsApp y registra el evento en el dashboard."""
     settings = get_settings()
-    if not settings.handoff_numbers:
-        log.warning("Escalado a humano sin HANDOFF_NUMBERS configurado: %s", escalate)
-        return
 
-    lines = [
-        "🔔 Un cliente necesita atención",
-        f"Teléfono: +{message.from_number}",
-        f"Nombre: {message.profile_name or '—'}",
-        f"Motivo: {escalate.get('motivo', '—')}",
-        f"Resumen: {escalate.get('resumen', '—')}",
-    ]
-    if lead:
-        lines.append(
-            f"Interés: {lead.get('intencion', '')} {lead.get('categoria', '')} — "
-            f"{lead.get('descripcion', '')}"
-        )
-    lines.append(f"Abrir chat: https://wa.me/{message.from_number}")
-    body = "\n".join(lines)
+    events = build_events(
+        phone=message.from_number,
+        profile_name=message.profile_name,
+        ficha=result.ficha,
+        escalate=result.escalate,
+        visita=result.visita,
+        oferta=result.oferta,
+        pendientes=result.pendientes,
+    )
 
-    for number in settings.handoff_numbers:
-        try:
-            await services.whatsapp.send_text(number, body)
-        except Exception:  # noqa: BLE001
-            # Fuera de la ventana de 24h sólo entran plantillas aprobadas.
-            log.exception("No se pudo avisar a %s por texto libre", number)
-            if settings.handoff_template:
-                try:
-                    await services.whatsapp.send_template(number, settings.handoff_template)
-                except Exception:  # noqa: BLE001
-                    log.exception("Tampoco se pudo enviar la plantilla a %s", number)
+    for event in events:
+        await services.leads.push(event)
+
+        if not settings.handoff_numbers:
+            log.warning("Evento %s sin HANDOFF_NUMBERS configurado", event.kind)
+            continue
+
+        body = f"{event.title}\n\n{event.body}"
+        for number in settings.handoff_numbers:
+            try:
+                await services.whatsapp.send_text(number, body)
+            except Exception:  # noqa: BLE001
+                # Fuera de la ventana de 24 h sólo entran plantillas aprobadas.
+                log.exception("No se pudo avisar a %s por texto libre", number)
+                if settings.handoff_template:
+                    try:
+                        await services.whatsapp.send_template(number, settings.handoff_template)
+                    except Exception:  # noqa: BLE001
+                        log.exception("Tampoco se pudo enviar la plantilla a %s", number)

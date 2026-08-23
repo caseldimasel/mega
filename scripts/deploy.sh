@@ -30,11 +30,15 @@ gcloud run deploy "${SERVICE}" \
   --set-env-vars "BUSINESS_NAME=${BUSINESS_NAME:-Sidonia}" \
   --set-env-vars "CONVERSATION_BACKEND=${CONVERSATION_BACKEND:-firestore}" \
   --set-env-vars "HANDOFF_NUMBERS=${HANDOFF_NUMBERS:-}" \
+  --set-env-vars "SHOPIFY_SHOP=${SHOPIFY_SHOP:-}" \
+  --set-env-vars "SHOPIFY_PUBLIC_DOMAIN=${SHOPIFY_PUBLIC_DOMAIN:-}" \
+  --set-env-vars "LEADS_WEBHOOK_URL=${LEADS_WEBHOOK_URL:-}" \
   --set-env-vars "CATALOG_API_URL=${CATALOG_API_URL:-}" \
   --set-secrets "WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest" \
   --set-secrets "WHATSAPP_ACCESS_TOKEN=whatsapp-access-token:latest" \
   --set-secrets "WHATSAPP_APP_SECRET=whatsapp-app-secret:latest" \
-  --set-secrets "ANTHROPIC_API_KEY=anthropic-api-key:latest"
+  --set-secrets "ANTHROPIC_API_KEY=anthropic-api-key:latest" \
+  --set-secrets "SHOPIFY_ACCESS_TOKEN=shopify-access-token:latest"
 
 URL="$(gcloud run services describe "${SERVICE}" \
   --project "${PROJECT_ID}" --region "${REGION}" --format 'value(status.url)')"

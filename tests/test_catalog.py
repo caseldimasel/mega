@@ -1,9 +1,9 @@
-from app.catalog import parse_product, search
+from app.catalog import parse_generic, parse_shopify, search
 
 
-def _productos():
+def _anuncios():
     return [
-        parse_product(
+        parse_generic(
             {
                 "ref": "C-1",
                 "category": "coche",
@@ -13,13 +13,13 @@ def _productos():
                 "location": "Cádiz",
             }
         ),
-        parse_product(
+        parse_generic(
             {"ref": "C-2", "tipo": "vehículo", "nombre": "Land Rover Defender", "precio": 42500}
         ),
-        parse_product(
+        parse_generic(
             {"ref": "B-1", "category": "barco", "title": "Beneteau Oceanis", "price": 265000}
         ),
-        parse_product(
+        parse_generic(
             {
                 "ref": "B-2",
                 "category": "barco",
@@ -28,60 +28,137 @@ def _productos():
                 "status": "vendido",
             }
         ),
-        parse_product({"ref": "H-1", "tipo": "vivienda", "titulo": "Ático en Cádiz", "precio": None}),
+        parse_generic({"ref": "H-1", "tipo": "vivienda", "titulo": "Ático en Cádiz", "precio": None}),
     ]
 
 
+# --- normalización genérica -------------------------------------------------
+
+
 def test_normaliza_claves_en_ingles_y_espanol():
-    producto = parse_product({"referencia": "X", "titulo": "Cosa", "precio": "1500", "año": "2001"})
-    assert producto.ref == "X"
-    assert producto.title == "Cosa"
-    assert producto.price == 1500.0
-    assert producto.year == 2001
+    a = parse_generic({"referencia": "X", "titulo": "Cosa", "precio": "1500", "año": "2001"})
+    assert (a.ref, a.title, a.price, a.year) == ("X", "Cosa", 1500.0, 2001)
 
 
 def test_deduce_la_categoria_desde_sinonimos():
-    assert parse_product({"tipo": "vehículo"}).category == "coche"
-    assert parse_product({"tipo": "embarcación"}).category == "barco"
-    assert parse_product({"tipo": "vivienda"}).category == "casa"
+    assert parse_generic({"tipo": "vehículo"}).category == "coche"
+    assert parse_generic({"tipo": "embarcación"}).category == "barco"
+    assert parse_generic({"tipo": "villa"}).category == "propiedad"
 
 
 def test_los_campos_desconocidos_van_a_details():
-    producto = parse_product({"ref": "X", "kilometros": 90000, "vacio": ""})
-    assert producto.details == {"kilometros": 90000}
+    assert parse_generic({"ref": "X", "kilometros": 90000, "vacio": ""}).details == {
+        "kilometros": 90000
+    }
+
+
+# --- búsqueda ---------------------------------------------------------------
 
 
 def test_filtra_por_categoria():
-    refs = [p.ref for p in search(_productos(), category="coche")]
-    assert refs == ["C-1", "C-2"]
+    assert [a.ref for a in search(_anuncios(), category="coche")] == ["C-1", "C-2"]
 
 
 def test_excluye_lo_vendido():
-    refs = [p.ref for p in search(_productos(), category="barco")]
-    assert refs == ["B-1"]
+    assert [a.ref for a in search(_anuncios(), category="barco")] == ["B-1"]
 
 
 def test_busca_ignorando_acentos():
-    refs = [p.ref for p in search(_productos(), query="citroen")]
-    assert refs == ["C-1"]
+    assert [a.ref for a in search(_anuncios(), query="citroen")] == ["C-1"]
 
 
 def test_filtra_por_precio_maximo():
-    refs = [p.ref for p in search(_productos(), category="coche", max_price=20000)]
-    assert refs == ["C-1"]
+    assert [a.ref for a in search(_anuncios(), category="coche", max_price=20000)] == ["C-1"]
 
 
 def test_ordena_por_precio_y_deja_los_sin_precio_al_final():
-    refs = [p.ref for p in search(_productos())]
+    refs = [a.ref for a in search(_anuncios())]
     assert refs[0] == "C-1"
     assert refs[-1] == "H-1"
 
 
+# --- salidas para el modelo -------------------------------------------------
+
+
 def test_linea_para_el_prompt():
-    producto = parse_product(
+    linea = parse_generic(
         {"ref": "C-1", "category": "coche", "title": "2CV", "price": 12000, "year": 1979}
-    )
-    linea = producto.as_prompt_line()
-    assert "[C-1] 2CV" in linea
-    assert "1979" in linea
-    assert "12.000 €" in linea
+    ).as_prompt_line()
+    assert "[C-1] 2CV" in linea and "1979" in linea and "12.000 €" in linea
+
+
+def test_la_ficha_marca_lo_que_no_esta_publicado():
+    # Si un campo no está, el detalle tiene que decirlo explícitamente: de eso
+    # depende que el asistente no se lo invente.
+    detalle = parse_generic({"ref": "C-9", "category": "coche", "title": "Sin datos"}).as_prompt_detail()
+    assert "Precio: no publicado" in detalle
+    assert "Año: no publicado" in detalle
+    assert "Ubicación: no publicada" in detalle
+    assert "anotar_pregunta_pendiente" in detalle
+
+
+# --- Shopify ----------------------------------------------------------------
+
+
+def _producto_shopify(**overrides):
+    producto = {
+        "id": 111,
+        "title": "Porsche 992 GT3 Touring",
+        "handle": "porsche-992-gt3-touring",
+        "product_type": "Coches",
+        "vendor": "Porsche",
+        "status": "active",
+        "tags": "año:2022, km:9000, ubicacion:Madrid, nacional",
+        "body_html": "<p>Unidad <b>impecable</b>.</p><p>Libro de revisiones al día.</p>",
+        "variants": [{"sku": "REF-12", "price": "220000.00"}],
+    }
+    producto.update(overrides)
+    return producto
+
+
+def test_shopify_mapea_los_campos_basicos():
+    a = parse_shopify(_producto_shopify(), "sidonia.es")
+    assert a.ref == "REF-12"
+    assert a.category == "coche"
+    assert a.price == 220000.0
+    assert a.year == 2022
+    assert a.location == "Madrid"
+    assert a.url == "https://sidonia.es/products/porsche-992-gt3-touring"
+    assert a.status == "disponible"
+
+
+def test_shopify_convierte_etiquetas_clave_valor_en_datos():
+    a = parse_shopify(_producto_shopify(), "sidonia.es")
+    assert a.details["km"] == "9000"
+    assert a.details["marca"] == "Porsche"
+    # Las etiquetas sueltas se conservan juntas.
+    assert "nacional" in a.details["etiquetas"]
+
+
+def test_shopify_limpia_el_html_de_la_descripcion():
+    a = parse_shopify(_producto_shopify(), "sidonia.es")
+    assert "<b>" not in a.description
+    assert "impecable" in a.description
+    assert "Libro de revisiones" in a.description
+
+
+def test_shopify_respeta_las_etiquetas_de_vendido_y_reservado():
+    vendido = parse_shopify(_producto_shopify(tags="vendido, año:2022"), "sidonia.es")
+    assert vendido.status == "vendido"
+    assert not vendido.disponible
+
+    reservado = parse_shopify(_producto_shopify(tags="reservado"), "sidonia.es")
+    assert reservado.status == "reservado"
+    assert not reservado.disponible
+
+
+def test_shopify_cae_al_handle_si_no_hay_sku():
+    a = parse_shopify(_producto_shopify(variants=[{"price": "1000"}]), "sidonia.es")
+    assert a.ref == "porsche-992-gt3-touring"
+
+
+def test_shopify_deduce_barco_y_propiedad():
+    barco = parse_shopify(_producto_shopify(product_type="Embarcaciones"), "")
+    assert barco.category == "barco"
+    casa = parse_shopify(_producto_shopify(product_type="Propiedades"), "")
+    assert casa.category == "propiedad"

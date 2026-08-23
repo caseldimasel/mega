@@ -50,7 +50,7 @@
   },
   {
     "ref": "H-001",
-    "category": "casa",
+    "category": "propiedad",
     "title": "Cortijo restaurado con 4 ha",
     "year": 1954,
     "price": 480000,
@@ -64,7 +64,7 @@
   },
   {
     "ref": "H-002",
-    "category": "casa",
+    "category": "propiedad",
     "title": "Ático con terraza y vistas a la bahía",
     "price": 315000,
     "location": "Cádiz capital",

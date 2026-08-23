@@ -1,20 +1,23 @@
-"""Acceso al catálogo de productos (coches, barcos, casas).
+"""Acceso a los anuncios publicados (coches, embarcaciones y propiedades).
 
-Dos orígenes posibles, elegidos por configuración:
+Tres orígenes posibles, elegidos por configuración:
 
-* `CATALOG_API_URL` → el dashboard expone el catálogo por HTTP. Es el modo
-  recomendado en producción: el bot enseña siempre lo que hay publicado.
-* fichero JSON local (`CATALOG_FILE`) → modo de arranque, útil para probar el
-  bot antes de tocar el dashboard.
+* **Shopify** — la tienda donde están publicados los anuncios. Es el modo de
+  producción: el asistente enseña siempre lo que está realmente publicado.
+* **API del dashboard** (`CATALOG_API_URL`) — si en algún momento el catálogo
+  se sirve desde ahí en lugar de Shopify.
+* **fichero JSON local** (`CATALOG_FILE`) — para desarrollo y pruebas.
 
-En ambos casos el resultado se normaliza a `Product`, así que el resto del
+En los tres casos el resultado se normaliza a `Anuncio`, así que el resto del
 código no sabe de dónde vino.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import logging
+import re
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -27,35 +30,75 @@ from .config import Settings
 
 log = logging.getLogger(__name__)
 
-CATEGORIES = ("coche", "barco", "casa")
+CATEGORIAS = ("coche", "barco", "propiedad")
+# Un anuncio reservado no se ofrece como disponible en una búsqueda: prometer
+# algo que ya tiene señal es la peor manera de empezar con un cliente. Sí sigue
+# siendo consultable por referencia, para poder decir que está reservado.
+NO_DISPONIBLES = {"vendido", "reservado", "retirado", "baja", "archived", "draft"}
+
+# Etiquetas de Shopify con forma "clave:valor" (año:2022, km:28000, ubicacion:Madrid).
+TAG_PAIR = re.compile(r"^\s*([\w áéíóúñÁÉÍÓÚÑ_-]+?)\s*[:=]\s*(.+?)\s*$")
 
 
 @dataclass(frozen=True)
-class Product:
+class Anuncio:
     ref: str
-    category: str  # "coche" | "barco" | "casa"
+    category: str
     title: str
     price: float | None
     location: str = ""
     year: int | None = None
     status: str = "disponible"
     url: str = ""
+    description: str = ""
     details: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def disponible(self) -> bool:
+        return self.status not in NO_DISPONIBLES
+
     def as_prompt_line(self) -> str:
-        """Representación compacta para meter en el contexto del modelo."""
+        """Una línea por anuncio, para la lista de resultados de búsqueda."""
         parts = [f"[{self.ref}] {self.title}"]
         if self.year:
             parts.append(str(self.year))
         if self.price is not None:
-            parts.append(f"{self.price:,.0f} €".replace(",", "."))
+            parts.append(_euros(self.price))
         if self.location:
             parts.append(self.location)
-        if self.status and self.status != "disponible":
+        if self.status != "disponible":
             parts.append(self.status.upper())
-        if self.url:
-            parts.append(self.url)
         return " · ".join(parts)
+
+    def as_prompt_detail(self) -> str:
+        """Ficha completa de un anuncio, para responder preguntas concretas.
+
+        Lo que no aparezca aquí es, para el asistente, un dato que no tiene.
+        """
+        lines = [
+            f"Referencia: {self.ref}",
+            f"Título: {self.title}",
+            f"Tipo: {self.category}",
+            f"Precio: {_euros(self.price) if self.price is not None else 'no publicado'}",
+            f"Año: {self.year if self.year else 'no publicado'}",
+            f"Ubicación: {self.location or 'no publicada'}",
+            f"Estado del anuncio: {self.status}",
+        ]
+        if self.url:
+            lines.append(f"URL: {self.url}")
+        for key, value in self.details.items():
+            lines.append(f"{key}: {value}")
+        if self.description:
+            lines.append(f"\nDescripción publicada:\n{self.description}")
+        lines.append(
+            "\n(Cualquier dato que no aparezca arriba NO está confirmado: dilo y anótalo "
+            "con `anotar_pregunta_pendiente`.)"
+        )
+        return "\n".join(lines)
+
+
+def _euros(value: float) -> str:
+    return f"{value:,.0f} €".replace(",", ".")
 
 
 def _normalize(text: str) -> str:
@@ -67,6 +110,9 @@ def _normalize(text: str) -> str:
 def _to_float(value: Any) -> float | None:
     if value is None or value == "":
         return None
+    if isinstance(value, str):
+        # Shopify devuelve los precios como cadena: "189000.00".
+        value = value.replace(".", "").replace(",", ".") if value.count(".") > 1 else value
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -78,48 +124,69 @@ def _to_int(value: Any) -> int | None:
     return int(parsed) if parsed is not None else None
 
 
-def _guess_category(raw: dict[str, Any]) -> str:
-    candidate = _normalize(str(raw.get("category") or raw.get("tipo") or raw.get("type") or ""))
-    for category in CATEGORIES:
-        if category in candidate:
-            return category
-    # Sinónimos habituales según cómo lo tenga nombrado el dashboard.
+def _guess_category(*candidates: Any) -> str:
     synonyms = {
-        "coche": ("vehiculo", "car", "auto", "turismo", "moto"),
-        "barco": ("boat", "embarcacion", "nautica", "yate", "velero"),
-        "casa": ("inmueble", "vivienda", "piso", "house", "property", "chalet"),
+        "coche": ("coche", "vehiculo", "car", "auto", "turismo", "moto", "clasico"),
+        "barco": ("barco", "boat", "embarcacion", "nautica", "yate", "velero", "yacht"),
+        "propiedad": (
+            "propiedad", "casa", "inmueble", "vivienda", "piso", "house", "property",
+            "chalet", "villa", "atico", "finca", "real estate",
+        ),
     }
-    for category, words in synonyms.items():
-        if any(word in candidate for word in words):
-            return category
-    return candidate or "otro"
+    for candidate in candidates:
+        text = _normalize(str(candidate or ""))
+        if not text:
+            continue
+        for categoria, words in synonyms.items():
+            if any(word in text for word in words):
+                return categoria
+    return "otro"
 
 
-def parse_product(raw: dict[str, Any]) -> Product:
-    """Normaliza un registro del catálogo, sea cual sea su nomenclatura.
+def _strip_html(raw: str, limit: int = 2000) -> str:
+    text = re.sub(r"<br\s*/?>|</p>|</li>", "\n", raw or "", flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n", text).strip()
+    return text[:limit] + ("…" if len(text) > limit else "")
 
-    Acepta claves en español o inglés porque aún no está fijado el esquema que
-    expondrá el dashboard; cuando lo esté, se puede simplificar.
+
+# --------------------------------------------------------------------------
+# Normalización desde cada origen
+# --------------------------------------------------------------------------
+
+_KNOWN_KEYS = {
+    "ref", "id", "reference", "referencia",
+    "category", "tipo", "type",
+    "title", "titulo", "nombre", "name",
+    "price", "precio",
+    "location", "ubicacion", "localidad", "ciudad",
+    "year", "anio", "año", "ano",
+    "status", "estado",
+    "url", "link", "enlace",
+    "description", "descripcion",
+}
+
+
+def parse_generic(raw: dict[str, Any]) -> Anuncio:
+    """Normaliza un registro de la API del dashboard o del JSON local.
+
+    Acepta claves en español o inglés porque el esquema del dashboard aún no
+    está fijado; cuando lo esté, se puede simplificar.
     """
-    known = {
-        "ref", "id", "reference", "referencia",
-        "category", "tipo", "type",
-        "title", "titulo", "nombre", "name",
-        "price", "precio",
-        "location", "ubicacion", "localidad", "ciudad",
-        "year", "anio", "año", "ano",
-        "status", "estado",
-        "url", "link", "enlace",
-    }
-    return Product(
-        ref=str(raw.get("ref") or raw.get("id") or raw.get("reference") or raw.get("referencia") or ""),
-        category=_guess_category(raw),
+    return Anuncio(
+        ref=str(
+            raw.get("ref") or raw.get("id") or raw.get("reference") or raw.get("referencia") or ""
+        ),
+        category=_guess_category(raw.get("category"), raw.get("tipo"), raw.get("type")),
         title=str(
             raw.get("title") or raw.get("titulo") or raw.get("nombre") or raw.get("name") or ""
         ).strip(),
         price=_to_float(raw.get("price") if raw.get("price") is not None else raw.get("precio")),
         location=str(
-            raw.get("location") or raw.get("ubicacion") or raw.get("localidad") or raw.get("ciudad") or ""
+            raw.get("location") or raw.get("ubicacion") or raw.get("localidad")
+            or raw.get("ciudad") or ""
         ).strip(),
         year=_to_int(
             raw.get("year")
@@ -128,111 +195,247 @@ def parse_product(raw: dict[str, Any]) -> Product:
         ),
         status=str(raw.get("status") or raw.get("estado") or "disponible").strip().lower(),
         url=str(raw.get("url") or raw.get("link") or raw.get("enlace") or "").strip(),
-        details={k: v for k, v in raw.items() if k not in known and v not in (None, "")},
+        description=str(raw.get("description") or raw.get("descripcion") or "").strip(),
+        details={k: v for k, v in raw.items() if k not in _KNOWN_KEYS and v not in (None, "", [])},
     )
 
 
+def parse_shopify(product: dict[str, Any], public_domain: str = "") -> Anuncio:
+    """Normaliza un producto de la Admin API de Shopify.
+
+    Convención de etiquetas: las que tengan forma `clave:valor` se convierten en
+    datos de la ficha (`año:2022`, `km:28000`, `ubicacion:Madrid`, `eslora:18 m`).
+    Las etiquetas sueltas se guardan juntas como `etiquetas`.
+    """
+    variants = product.get("variants") or [{}]
+    variant = variants[0] if variants else {}
+
+    tags_raw = product.get("tags") or ""
+    tags = [t.strip() for t in tags_raw.split(",") if t.strip()] if isinstance(tags_raw, str) else list(tags_raw)
+
+    details: dict[str, Any] = {}
+    sueltas: list[str] = []
+    for tag in tags:
+        match = TAG_PAIR.match(tag)
+        if match:
+            details[match.group(1).strip().lower()] = match.group(2).strip()
+        else:
+            sueltas.append(tag)
+    if sueltas:
+        details["etiquetas"] = ", ".join(sueltas)
+
+    if product.get("vendor"):
+        details.setdefault("marca", product["vendor"])
+
+    handle = product.get("handle", "")
+    url = f"https://{public_domain}/products/{handle}" if public_domain and handle else ""
+
+    # Un producto agotado o etiquetado como vendido/reservado no debe ofrecerse
+    # como disponible.
+    status = str(product.get("status") or "active").lower()
+    etiquetas_norm = _normalize(tags_raw if isinstance(tags_raw, str) else " ".join(tags))
+    if "vendido" in etiquetas_norm or "sold" in etiquetas_norm:
+        status = "vendido"
+    elif "reservado" in etiquetas_norm:
+        status = "reservado"
+    elif status == "active":
+        status = "disponible"
+
+    return Anuncio(
+        ref=str(variant.get("sku") or handle or product.get("id") or "").strip(),
+        category=_guess_category(product.get("product_type"), tags_raw, product.get("title")),
+        title=str(product.get("title") or "").strip(),
+        price=_to_float(variant.get("price")),
+        location=str(details.pop("ubicacion", "") or details.pop("localidad", "")).strip(),
+        year=_to_int(details.pop("año", None) or details.pop("anio", None) or details.pop("year", None)),
+        status=status,
+        url=url,
+        description=_strip_html(product.get("body_html", "")),
+        details=details,
+    )
+
+
+# --------------------------------------------------------------------------
+# Búsqueda
+# --------------------------------------------------------------------------
+
+
 def search(
-    products: list[Product],
+    anuncios: list[Anuncio],
     category: str | None = None,
     query: str = "",
     max_price: float | None = None,
     limit: int = 8,
-) -> list[Product]:
-    """Filtro sencillo por categoría, texto y precio máximo.
+) -> list[Anuncio]:
+    """Filtro por categoría, texto y precio máximo.
 
     Deliberadamente no es un buscador semántico: el modelo ya interpreta lo que
-    pide el cliente y llama a esta función con los filtros adecuados.
+    pide el cliente y llama con los filtros adecuados.
     """
-    results = [p for p in products if p.status not in {"vendido", "retirado", "baja"}]
+    results = [a for a in anuncios if a.disponible]
 
     if category:
-        wanted = _guess_category({"category": category})
-        results = [p for p in results if p.category == wanted]
+        wanted = _guess_category(category)
+        results = [a for a in results if a.category == wanted]
 
     if max_price is not None:
-        results = [p for p in results if p.price is None or p.price <= max_price]
+        results = [a for a in results if a.price is None or a.price <= max_price]
 
     for term in (t for t in _normalize(query).split() if len(t) > 2):
-        results = [p for p in results if term in _normalize(_searchable_text(p))]
+        results = [a for a in results if term in _normalize(_searchable(a))]
 
     # Sin precio al final: normalmente son fichas incompletas.
-    results.sort(key=lambda p: (p.price is None, p.price or 0))
+    results.sort(key=lambda a: (a.price is None, a.price or 0))
     return results[:limit]
 
 
-def _searchable_text(product: Product) -> str:
-    extra = " ".join(str(v) for v in product.details.values())
-    return f"{product.ref} {product.title} {product.location} {product.year or ''} {extra}"
+def _searchable(anuncio: Anuncio) -> str:
+    extra = " ".join(str(v) for v in anuncio.details.values())
+    return " ".join(
+        [anuncio.ref, anuncio.title, anuncio.location, str(anuncio.year or ""), extra,
+         anuncio.description[:400]]
+    )
+
+
+# --------------------------------------------------------------------------
+# Servicio
+# --------------------------------------------------------------------------
 
 
 class CatalogService:
-    """Carga el catálogo y lo cachea unos minutos.
+    """Carga los anuncios y los cachea unos minutos.
 
-    La caché evita golpear el dashboard en cada mensaje: el inventario cambia
-    a ritmo de días, no de segundos.
+    La caché evita golpear Shopify en cada mensaje: el inventario cambia a ritmo
+    de días, no de segundos.
     """
 
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self._settings = settings
-        self._client = client or httpx.AsyncClient(timeout=10.0)
-        self._cache: list[Product] = []
+        self._client = client or httpx.AsyncClient(timeout=15.0)
+        self._cache: list[Anuncio] = []
         self._fetched_at: float = 0.0
 
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def get_all(self) -> list[Product]:
+    @property
+    def source(self) -> str:
+        if self._settings.shopify_shop:
+            return "shopify"
+        if self._settings.catalog_api_url:
+            return "api"
+        return "fichero"
+
+    async def get_all(self) -> list[Anuncio]:
         age = time.monotonic() - self._fetched_at
         if self._cache and age < self._settings.catalog_ttl_seconds:
             return self._cache
 
         try:
-            raw = await self._load()
+            anuncios = await self._load()
         except Exception as exc:  # noqa: BLE001 - un fallo de catálogo no debe tumbar el bot
-            log.exception("No se pudo cargar el catálogo: %s", exc)
+            log.exception("No se pudo cargar el catálogo (%s): %s", self.source, exc)
             # Mejor servir datos algo viejos que no responder.
             return self._cache
 
-        self._cache = [parse_product(item) for item in raw]
+        self._cache = anuncios
         self._fetched_at = time.monotonic()
-        log.info("Catálogo cargado: %d productos", len(self._cache))
+        log.info("Catálogo cargado desde %s: %d anuncios", self.source, len(anuncios))
         return self._cache
 
-    async def search(self, **kwargs: Any) -> list[Product]:
+    async def get(self, ref: str) -> Anuncio | None:
+        """Busca un anuncio por referencia exacta, y si no, por coincidencia laxa."""
+        ref = (ref or "").strip()
+        if not ref:
+            return None
+        anuncios = await self.get_all()
+        objetivo = _normalize(ref)
+        for anuncio in anuncios:
+            if _normalize(anuncio.ref) == objetivo:
+                return anuncio
+        # El modelo puede pasar el título en lugar de la referencia.
+        for anuncio in anuncios:
+            if objetivo and objetivo in _normalize(f"{anuncio.ref} {anuncio.title}"):
+                return anuncio
+        return None
+
+    async def search(self, **kwargs: Any) -> list[Anuncio]:
         return search(await self.get_all(), **kwargs)
 
     async def summary(self) -> str:
         """Recuento por categoría, para dar contexto al modelo sin volcar todo."""
-        products = await self.get_all()
-        if not products:
-            return "El catálogo no está disponible en este momento."
+        anuncios = await self.get_all()
+        if not anuncios:
+            return (
+                "El catálogo no está disponible en este momento: no afirmes que no "
+                "tenemos nada, ofrece consultarlo con el equipo."
+            )
         counts: dict[str, int] = {}
-        for product in products:
-            if product.status in {"vendido", "retirado", "baja"}:
-                continue
-            counts[product.category] = counts.get(product.category, 0) + 1
+        for anuncio in anuncios:
+            if anuncio.disponible:
+                counts[anuncio.category] = counts.get(anuncio.category, 0) + 1
         if not counts:
-            return "Ahora mismo no hay unidades publicadas."
-        return "Disponible ahora: " + ", ".join(
-            f"{count} {category}{'s' if count != 1 else ''}"
-            for category, count in sorted(counts.items())
+            return "Ahora mismo no hay ningún anuncio publicado disponible."
+        plural = {"coche": "coches", "barco": "barcos", "propiedad": "propiedades"}
+        return "Publicado ahora mismo: " + ", ".join(
+            f"{c} {plural.get(cat, cat) if c != 1 else cat}" for cat, c in sorted(counts.items())
         )
 
-    async def _load(self) -> list[dict[str, Any]]:
-        if self._settings.catalog_api_url:
-            headers = {}
-            if self._settings.catalog_api_token:
-                headers["Authorization"] = f"Bearer {self._settings.catalog_api_token}"
-            response = await self._client.get(self._settings.catalog_api_url, headers=headers)
-            response.raise_for_status()
-            return _unwrap(response.json())
+    # -- orígenes ----------------------------------------------------------
 
+    async def _load(self) -> list[Anuncio]:
+        if self._settings.shopify_shop:
+            return await self._load_shopify()
+        if self._settings.catalog_api_url:
+            return [parse_generic(item) for item in await self._load_api()]
+        return [parse_generic(item) for item in self._load_file()]
+
+    async def _load_shopify(self) -> list[Anuncio]:
+        settings = self._settings
+        url = (
+            f"https://{settings.shopify_shop}/admin/api/{settings.shopify_api_version}"
+            f"/products.json?limit=250&status=active"
+        )
+        headers = {"X-Shopify-Access-Token": settings.shopify_access_token}
+        dominio = settings.shopify_public_domain or settings.shopify_shop
+
+        anuncios: list[Anuncio] = []
+        for _ in range(10):  # hasta 2.500 productos; de sobra
+            response = await self._client.get(url, headers=headers)
+            response.raise_for_status()
+            productos = (response.json() or {}).get("products", [])
+            anuncios.extend(parse_shopify(p, dominio) for p in productos)
+
+            next_url = _shopify_next_page(response.headers.get("link", ""))
+            if not next_url:
+                break
+            url = next_url
+        return anuncios
+
+    async def _load_api(self) -> list[dict[str, Any]]:
+        headers = {}
+        if self._settings.catalog_api_token:
+            headers["Authorization"] = f"Bearer {self._settings.catalog_api_token}"
+        response = await self._client.get(self._settings.catalog_api_url, headers=headers)
+        response.raise_for_status()
+        return _unwrap(response.json())
+
+    def _load_file(self) -> list[dict[str, Any]]:
         path = Path(self._settings.catalog_file)
         if not path.exists():
-            log.warning("No hay catálogo en %s y CATALOG_API_URL está vacía", path)
+            log.warning("No hay catálogo en %s y no hay ni Shopify ni CATALOG_API_URL", path)
             return []
         return _unwrap(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _shopify_next_page(link_header: str) -> str:
+    """Extrae la URL de la siguiente página del header Link de Shopify."""
+    for part in link_header.split(","):
+        if 'rel="next"' in part:
+            match = re.search(r"<([^>]+)>", part)
+            if match:
+                return match.group(1)
+    return ""
 
 
 def _unwrap(payload: Any) -> list[dict[str, Any]]:
@@ -240,7 +443,7 @@ def _unwrap(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, list):
         return [item for item in payload if isinstance(item, dict)]
     if isinstance(payload, dict):
-        for key in ("items", "data", "products", "productos", "results"):
+        for key in ("items", "data", "products", "productos", "anuncios", "results"):
             if isinstance(payload.get(key), list):
                 return [item for item in payload[key] if isinstance(item, dict)]
     log.warning("Formato de catálogo no reconocido: %s", type(payload).__name__)

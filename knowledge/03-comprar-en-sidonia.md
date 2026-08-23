@@ -1,41 +1,52 @@
-# Comprar en Sidonia
+# Comprar un activo anunciado por Sidonia
 
-> Plantilla: rellenad los huecos `<< >>`.
->
-> El detalle de cada producto concreto (precio, año, km, ubicación) NO va aquí:
-> sale del catálogo, que el bot consulta en vivo con la herramienta
-> `buscar_catalogo`. Aquí va sólo lo que es igual para todas las operaciones.
+Los datos de cada anuncio (precio, año, km, eslora, superficie, equipamiento)
+**no van en este fichero**: salen en vivo del catálogo, con las herramientas
+`buscar_anuncios` y `ver_anuncio`. Aquí sólo va lo que es común a todas las
+operaciones.
 
-## Cómo se compra
+## Visitas
 
-1. <<El cliente ve el producto en la web o pregunta por WhatsApp.>>
-2. <<Visita / prueba: cómo se concierta, dónde, con cita previa o no.>>
-3. <<Reserva: ¿se paga señal? ¿cuánto? ¿es reembolsable?>>
-4. <<Pago y entrega: formas de pago aceptadas, plazos, transporte.>>
+- Las visitas **nunca se confirman en el momento**: hay que coordinar con el
+  propietario.
+- Se pide día y franja horaria aproximada, y se traslada al equipo.
 
-## Garantías
+## Ofertas
 
-- Coches: <<garantía legal y/o comercial, meses, qué cubre>>
-- Barcos: <<qué garantía dais, si hay inspección previa a la compra>>
-- Casas: <<qué comprobaciones ofrecéis>>
+- El asistente **no acepta ni rechaza** ninguna oferta.
+- Toda oferta se traslada al propietario a través del equipo.
+
+## Reservas y señales
+
+- Las reservas las gestiona **siempre una persona** del equipo.
+- El asistente **no facilita datos bancarios** en ningún caso.
+- <<PENDIENTE: importe habitual de señal y si es reembolsable, si queréis que el
+  equipo tenga una referencia interna.>>
 
 ## Financiación
 
-<<¿Ofrecéis financiación? Con qué entidad, plazos, requisitos. Si no, poner
-"No ofrecemos financiación.">>
+<<PENDIENTE: ¿ofrecéis financiación? Entidad, plazos, requisitos. Si no,
+escribid aquí "No ofrecemos financiación".>>
 
-## Envíos y transporte
+Sin este dato, el asistente no menciona condiciones financieras: ofrece
+consultarlo con el equipo.
 
-<<¿Gestionáis transporte del coche/barco? ¿Coste? ¿Ámbito?>>
+## Transporte y operaciones internacionales
 
-## Reservas y devoluciones
+<<PENDIENTE: ¿gestionáis transporte del vehículo o embarcación? ¿Ámbito?
+¿Trabajáis con clientes fuera de España?>>
 
-- <<Política de reserva>>
-- <<Política de devolución / desistimiento>>
+El asistente nunca improvisa costes de transporte, impuestos ni trámites.
 
-## Lo que el bot NO debe hacer
+## Garantías
 
-- No negociar el precio ni ofrecer descuentos. Si el cliente regatea, pasa la
-  conversación a una persona.
-- No confirmar una reserva ni cobrar nada.
-- No comprometer fechas de entrega concretas.
+- Coches: <<PENDIENTE>>
+- Embarcaciones: <<PENDIENTE>>
+- Propiedades: <<PENDIENTE>>
+
+## Vehículo como parte de pago
+
+<<PENDIENTE: ¿aceptáis vehículo como parte de pago? En qué condiciones.>>
+
+Si se acepta, el asistente recoge marca, modelo, año, kilometraje, ubicación y
+valoración esperada, sin comprometer ninguna tasación.

@@ -31,6 +31,10 @@ class Conversation:
     updated_at: float = field(default_factory=time.time)
     muted_until: float = 0.0
     seen_message_ids: list[str] = field(default_factory=list)
+    # Variables del cliente (tipo_cliente, activo, ubicación, precio, lead_score…).
+    # Sobreviven al recorte del historial: es lo que evita repetir preguntas
+    # cuando la conversación se alarga.
+    ficha: dict[str, Any] = field(default_factory=dict)
 
     def is_muted(self, now: float | None = None) -> bool:
         return (now or time.time()) < self.muted_until
@@ -59,6 +63,7 @@ class Conversation:
             "updated_at": self.updated_at,
             "muted_until": self.muted_until,
             "seen_message_ids": self.seen_message_ids[-50:],
+            "ficha": self.ficha,
         }
 
     @classmethod
@@ -69,6 +74,7 @@ class Conversation:
             updated_at=data.get("updated_at", time.time()),
             muted_until=data.get("muted_until", 0.0),
             seen_message_ids=data.get("seen_message_ids", []) or [],
+            ficha=data.get("ficha", {}) or {},
         )
 
 
@@ -101,9 +107,11 @@ class MemoryStore:
         if conversation is None:
             return Conversation(phone=phone)
         if time.time() - conversation.updated_at > self._settings.conversation_ttl_seconds:
-            # Caducada: el cliente vuelve a empezar de cero.
-            muted_until = conversation.muted_until
-            conversation = Conversation(phone=phone, muted_until=muted_until)
+            # El hilo caduca, pero la ficha no: que el cliente tiene un Roma en
+            # Madrid sigue siendo cierto la semana que viene.
+            conversation = Conversation(
+                phone=phone, muted_until=conversation.muted_until, ficha=conversation.ficha
+            )
             self._data[phone] = conversation
         return conversation
 
@@ -127,7 +135,9 @@ class FirestoreStore:
         conversation = Conversation.from_dict(snapshot.to_dict() or {})
         conversation.phone = phone
         if time.time() - conversation.updated_at > self._settings.conversation_ttl_seconds:
-            return Conversation(phone=phone, muted_until=conversation.muted_until)
+            return Conversation(
+                phone=phone, muted_until=conversation.muted_until, ficha=conversation.ficha
+            )
         return conversation
 
     async def save(self, conversation: Conversation) -> None:
