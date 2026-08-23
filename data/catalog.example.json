@@ -1,0 +1,77 @@
+[
+  {
+    "ref": "C-001",
+    "category": "coche",
+    "title": "Porsche 911 Carrera 3.2",
+    "year": 1987,
+    "price": 89000,
+    "location": "Jerez de la Frontera",
+    "status": "disponible",
+    "url": "https://sidonia.es/coches/c-001",
+    "kilometros": 112000,
+    "combustible": "Gasolina",
+    "cambio": "Manual"
+  },
+  {
+    "ref": "C-002",
+    "category": "coche",
+    "title": "Land Rover Defender 110",
+    "year": 2015,
+    "price": 42500,
+    "location": "Cádiz",
+    "status": "disponible",
+    "url": "https://sidonia.es/coches/c-002",
+    "kilometros": 98000,
+    "combustible": "Diésel"
+  },
+  {
+    "ref": "B-001",
+    "category": "barco",
+    "title": "Beneteau Oceanis 40.1",
+    "year": 2021,
+    "price": 265000,
+    "location": "Puerto Sherry, El Puerto de Santa María",
+    "status": "disponible",
+    "url": "https://sidonia.es/barcos/b-001",
+    "eslora": "12,87 m",
+    "motor": "Yanmar 45 CV",
+    "amarre": "Incluido hasta fin de año"
+  },
+  {
+    "ref": "B-002",
+    "category": "barco",
+    "title": "Zodiac Medline 7.5",
+    "year": 2019,
+    "price": 58000,
+    "location": "Sancti Petri",
+    "status": "reservado",
+    "url": "https://sidonia.es/barcos/b-002",
+    "eslora": "7,5 m"
+  },
+  {
+    "ref": "H-001",
+    "category": "casa",
+    "title": "Cortijo restaurado con 4 ha",
+    "year": 1954,
+    "price": 480000,
+    "location": "Vejer de la Frontera",
+    "status": "disponible",
+    "url": "https://sidonia.es/casas/h-001",
+    "metros": 320,
+    "habitaciones": 5,
+    "banos": 3,
+    "certificado_energetico": "E"
+  },
+  {
+    "ref": "H-002",
+    "category": "casa",
+    "title": "Ático con terraza y vistas a la bahía",
+    "price": 315000,
+    "location": "Cádiz capital",
+    "status": "disponible",
+    "url": "https://sidonia.es/casas/h-002",
+    "metros": 95,
+    "habitaciones": 3,
+    "banos": 2
+  }
+]

@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+.DS_Store
+
+# El catálogo real puede llevar datos de clientes: no se versiona.
+data/catalog.json

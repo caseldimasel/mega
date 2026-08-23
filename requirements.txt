@@ -1,0 +1,7 @@
+anthropic>=0.69,<2
+fastapi>=0.115
+uvicorn[standard]>=0.32
+httpx>=0.27
+
+# Sólo si CONVERSATION_BACKEND=firestore
+google-cloud-firestore>=2.19
