@@ -50,9 +50,17 @@ def test_los_nombres_de_herramienta_no_se_repiten():
     assert len(TOOL_NAMES) == len(set(TOOL_NAMES))
 
 
-def test_el_prompt_prohibe_inventar_la_comision():
+def test_el_prompt_prohibe_cerrar_un_porcentaje_de_comision():
+    # El bot puede dar el rango, pero comprometer un porcentaje concreto es un
+    # compromiso comercial que no le corresponde.
     texto = _texto()
-    assert "NUNCA lo inventes" in texto
+    assert "nunca un porcentaje cerrado" in texto.lower()
+    assert "Nunca inventes tramos" in texto
+    assert "orientativo" in texto
+
+
+def test_el_prompt_mantiene_las_condiciones_del_modelo():
+    texto = _texto()
     assert "60 días de exclusividad" in texto
     assert "se firma un contrato" in texto
 

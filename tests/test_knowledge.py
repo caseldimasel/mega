@@ -15,6 +15,22 @@ def test_carpeta_inexistente_no_rompe(tmp_path):
     assert load_knowledge(tmp_path / "no-existe") == ""
 
 
+def test_la_comision_esta_como_rango_no_como_cifra_unica():
+    # Coches y barcos: 6-10 %. Si alguien lo sustituye por una cifra única, el
+    # asistente empezaría a cerrar porcentajes que no puede comprometer.
+    texto = load_knowledge(KNOWLEDGE_DIR)
+    assert "6 %" in texto and "10 %" in texto
+    assert "Nunca un porcentaje cerrado" in texto
+
+
+def test_la_comision_de_propiedades_esta_marcada_como_orientativa():
+    # El 3 % de propiedades no es una tarifa acordada: si pierde la marca de
+    # orientativo, el bot lo comunicaría como cerrado.
+    texto = load_knowledge(KNOWLEDGE_DIR)
+    assert "3 %" in texto
+    assert "orientativo" in texto
+
+
 def test_detecta_los_huecos_de_plantilla():
     # Las plantillas se entregan sin rellenar: el contador debe verlo, porque
     # /health lo usa para avisar de que el bot aún no sabe lo básico.

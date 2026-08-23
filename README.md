@@ -61,10 +61,21 @@ pero no resuelve.
 
 Lo urgente:
 
-1. **El porcentaje de comisión** (`02-vender-con-sidonia.md`). Sin esto sólo
-   puede decir la fórmula genérica: «una comisión sobre el precio final».
-2. **Teléfono, dirección y horario** (`01-sidonia.md`).
-3. Financiación, transporte, garantías y parte de pago (`03-comprar-en-sidonia.md`).
+1. **Teléfono, dirección y horario** (`01-sidonia.md`).
+2. Financiación, transporte, garantías y parte de pago (`03-comprar-en-sidonia.md`).
+
+### La comisión
+
+Ya está recogida en `02-vender-con-sidonia.md`: **6–10 % en coches y
+embarcaciones**, y **en torno al 3 % en propiedades**. El asistente comunica el
+rango, nunca un porcentaje cerrado para un activo concreto — el exacto se
+determina en la valoración y queda en el contrato. Si el cliente presiona por
+una cifra firme, escala a una persona.
+
+El 3 % de propiedades está marcado como **orientativo**, no como tarifa: el bot
+lo presenta como aproximado y a confirmar. Cuando lo tengáis decidido, quitad
+esa marca del fichero de conocimiento. Hay tests que fallan si alguien convierte
+cualquiera de los dos en una cifra cerrada sin querer.
 
 ```bash
 curl https://TU-SERVICIO.run.app/health

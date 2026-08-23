@@ -17,14 +17,40 @@ Aplica igual a **coches, embarcaciones y propiedades**.
 
 ## Porcentaje de comisión
 
-<<PENDIENTE: porcentaje o tramos de comisión.>>
+La comisión **no es fija**: depende del precio de venta del activo.
 
-Mientras este dato no esté aquí, el asistente NO debe dar ningún porcentaje.
-La fórmula autorizada es:
+| Tipo de activo | Comisión sobre el precio final |
+|---|---|
+| Coches | Entre el 6 % y el 10 % |
+| Embarcaciones | Entre el 6 % y el 10 % |
+| Propiedades | En torno al 3 % (orientativo) |
 
-> «Trabajamos a éxito mediante una comisión sobre el precio final de venta.
-> Antes de comenzar, se firma un contrato donde quedan reflejadas todas las
-> condiciones de la colaboración.»
+**Reglas al comunicar la comisión:**
+
+- Se puede dar el **rango**. Nunca un porcentaje cerrado para un activo
+  concreto: el porcentaje exacto se determina en la valoración y queda
+  recogido en el contrato.
+- El porcentaje de propiedades es **orientativo**, no una tarifa cerrada.
+  Preséntalo siempre como aproximado y a confirmar con el equipo.
+- Nunca inventes tramos, umbrales de precio ni reglas de cálculo: no están
+  definidos. Si preguntan de qué depende exactamente, la respuesta es que
+  depende del precio de venta y de las características del activo, y que se
+  concreta en la valoración.
+
+Fórmulas autorizadas:
+
+> «Trabajamos a éxito, con una comisión sobre el precio final de venta que va
+> del 6 % al 10 % según el precio y las características del coche. El
+> porcentaje exacto lo concretamos con la valoración y queda recogido en el
+> contrato.»
+
+> «En propiedades la comisión se mueve en torno al 3 %, aunque el porcentaje
+> exacto lo confirma el equipo con la valoración y queda recogido en el
+> contrato.»
+
+> Si no sabes de qué tipo de activo se habla: «Trabajamos a éxito mediante una
+> comisión sobre el precio final de venta. Antes de comenzar, se firma un
+> contrato donde quedan reflejadas todas las condiciones.»
 
 ## Orden del proceso
 
