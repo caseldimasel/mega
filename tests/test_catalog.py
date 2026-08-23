@@ -87,6 +87,33 @@ def test_linea_para_el_prompt():
     assert "[C-1] 2CV" in linea and "1979" in linea and "12.000 €" in linea
 
 
+def test_la_ficha_empieza_por_la_disponibilidad():
+    # "¿Sigue disponible?" es la pregunta más frecuente: la respuesta tiene que
+    # ser lo primero de la ficha y ser un sí o un no.
+    disponible = parse_generic({"ref": "C-1", "title": "2CV", "category": "coche"})
+    assert disponible.as_prompt_detail().startswith("DISPONIBILIDAD: SÍ")
+
+    vendido = parse_generic({"ref": "C-1", "title": "2CV", "status": "vendido"})
+    detalle = vendido.as_prompt_detail()
+    assert detalle.startswith("DISPONIBILIDAD: NO")
+    assert "VENDIDO" in detalle
+
+
+def test_el_reservado_no_se_da_por_vendido_ni_por_libre():
+    linea = parse_generic({"ref": "B-2", "status": "reservado"}).linea_disponibilidad
+    assert linea.startswith("DISPONIBILIDAD: NO")
+    assert "RESERVADO" in linea
+    assert "puede liberarse" in linea
+
+
+def test_se_puede_buscar_incluyendo_lo_no_disponible():
+    # Para poder responder "no, ese se vendió" hay que encontrarlo.
+    assert search(_anuncios(), query="zodiac") == []
+    (encontrado,) = search(_anuncios(), query="zodiac", include_unavailable=True)
+    assert encontrado.ref == "B-2"
+    assert not encontrado.disponible
+
+
 def test_la_ficha_marca_lo_que_no_esta_publicado():
     # Si un campo no está, el detalle tiene que decirlo explícitamente: de eso
     # depende que el asistente no se lo invente.
@@ -150,6 +177,46 @@ def test_shopify_respeta_las_etiquetas_de_vendido_y_reservado():
     reservado = parse_shopify(_producto_shopify(tags="reservado"), "sidonia.es")
     assert reservado.status == "reservado"
     assert not reservado.disponible
+
+
+def test_shopify_marca_no_disponible_lo_archivado_y_el_borrador():
+    # Si el equipo marca un coche como vendido archivándolo, el asistente tiene
+    # que poder decir "ya no está" en vez de "no encuentro ese anuncio".
+    archivado = parse_shopify(_producto_shopify(status="archived"), "sidonia.es")
+    assert not archivado.disponible
+    borrador = parse_shopify(_producto_shopify(status="draft"), "sidonia.es")
+    assert not borrador.disponible
+
+
+def test_shopify_usa_el_stock_solo_si_la_tienda_lleva_inventario():
+    agotado = parse_shopify(
+        _producto_shopify(
+            variants=[{"sku": "R-1", "price": "1", "inventory_management": "shopify",
+                       "inventory_quantity": 0}]
+        ),
+        "",
+    )
+    assert agotado.status == "vendido"
+
+    # Sin gestión de inventario, la cantidad no significa nada: muchos catálogos
+    # de unidades únicas la dejan a cero y siguen a la venta.
+    sin_gestion = parse_shopify(
+        _producto_shopify(variants=[{"sku": "R-2", "price": "1", "inventory_quantity": 0}]), ""
+    )
+    assert sin_gestion.disponible
+
+
+def test_shopify_la_etiqueta_manda_sobre_el_stock():
+    # Una etiqueta puesta a mano expresa intención; el stock puede ser ruido.
+    reservado = parse_shopify(
+        _producto_shopify(
+            tags="reservado",
+            variants=[{"sku": "R-3", "price": "1", "inventory_management": "shopify",
+                       "inventory_quantity": 5}],
+        ),
+        "",
+    )
+    assert reservado.status == "reservado"
 
 
 def test_shopify_cae_al_handle_si_no_hay_sku():

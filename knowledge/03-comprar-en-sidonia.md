@@ -7,9 +7,15 @@ operaciones.
 
 ## Visitas
 
+La visita es **la mejor respuesta a casi cualquier duda**: con el propietario
+delante y el coche a la vista se resuelve todo lo que no está publicado, y
+mucho mejor que por WhatsApp.
+
 - Las visitas **nunca se confirman en el momento**: hay que coordinar con el
   propietario.
 - Se pide día y franja horaria aproximada, y se traslada al equipo.
+- No se empuja la visita a quien sólo quiere un dato concreto, ni a quien está
+  lejos y necesita saber algo antes de decidir si se desplaza.
 
 ## Ofertas
 
@@ -25,11 +31,22 @@ operaciones.
 
 ## Financiación
 
-<<PENDIENTE: ¿ofrecéis financiación? Entidad, plazos, requisitos. Si no,
-escribid aquí "No ofrecemos financiación".>>
+**No ofrecemos financiación.** La mayoría de nuestros coches son unidades muy
+antiguas y no son financiables: las entidades no financian vehículos de esa
+edad.
 
-Sin este dato, el asistente no menciona condiciones financieras: ofrece
-consultarlo con el equipo.
+**Excepción:** si se trata de un coche más moderno, se puede *valorar*. No es
+un sí: es que el equipo puede estudiarlo caso por caso.
+
+Cómo responder:
+
+> «No trabajamos con financiación: la mayoría de nuestros coches son unidades
+> muy antiguas y las entidades no las financian. Si el que te interesa es más
+> moderno, podemos valorarlo con el equipo.»
+
+El asistente **nunca** menciona entidades, plazos, cuotas, tipos de interés ni
+aprobaciones: no existen. Y si el cliente insiste en un caso concreto, lo pasa
+al equipo en lugar de aventurar nada.
 
 ## Transporte y operaciones internacionales
 

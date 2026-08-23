@@ -70,19 +70,39 @@ class Anuncio:
             parts.append(self.status.upper())
         return " · ".join(parts)
 
+    @property
+    def linea_disponibilidad(self) -> str:
+        """La respuesta a «¿sigue disponible?», que es la pregunta número uno.
+
+        Va la primera de la ficha y en mayúsculas a propósito: tiene que ser
+        imposible de pasar por alto, y la respuesta tiene que ser sí o no.
+        """
+        if self.disponible:
+            return "DISPONIBILIDAD: SÍ — sigue disponible."
+        motivo = {
+            "vendido": "ya está VENDIDO",
+            "reservado": "está RESERVADO (hay una señal); puede liberarse, lo confirma el equipo",
+            "retirado": "ha sido RETIRADO de la venta",
+            "baja": "ha sido RETIRADO de la venta",
+            "archived": "ya no está a la venta",
+            "draft": "todavía no está publicado",
+        }.get(self.status, f"no está disponible ({self.status})")
+        return f"DISPONIBILIDAD: NO — {motivo}."
+
     def as_prompt_detail(self) -> str:
         """Ficha completa de un anuncio, para responder preguntas concretas.
 
         Lo que no aparezca aquí es, para el asistente, un dato que no tiene.
         """
         lines = [
+            self.linea_disponibilidad,
+            "",
             f"Referencia: {self.ref}",
             f"Título: {self.title}",
             f"Tipo: {self.category}",
             f"Precio: {_euros(self.price) if self.price is not None else 'no publicado'}",
             f"Año: {self.year if self.year else 'no publicado'}",
             f"Ubicación: {self.location or 'no publicada'}",
-            f"Estado del anuncio: {self.status}",
         ]
         if self.url:
             lines.append(f"URL: {self.url}")
@@ -141,6 +161,14 @@ def _guess_category(*candidates: Any) -> str:
             if any(word in text for word in words):
                 return categoria
     return "otro"
+
+
+def _sin_stock(variant: dict[str, Any]) -> bool:
+    """True sólo si la tienda lleva inventario y la unidad está agotada."""
+    if not variant.get("inventory_management"):
+        return False
+    cantidad = _to_int(variant.get("inventory_quantity"))
+    return cantidad is not None and cantidad <= 0
 
 
 def _strip_html(raw: str, limit: int = 2000) -> str:
@@ -230,15 +258,23 @@ def parse_shopify(product: dict[str, Any], public_domain: str = "") -> Anuncio:
     handle = product.get("handle", "")
     url = f"https://{public_domain}/products/{handle}" if public_domain and handle else ""
 
-    # Un producto agotado o etiquetado como vendido/reservado no debe ofrecerse
-    # como disponible.
+    # De esto depende la respuesta a «¿sigue disponible?», así que se miran
+    # todas las señales, en orden de intención: una etiqueta puesta a mano manda
+    # sobre el estado del producto, y el estado sobre el stock.
     status = str(product.get("status") or "active").lower()
     etiquetas_norm = _normalize(tags_raw if isinstance(tags_raw, str) else " ".join(tags))
+
     if "vendido" in etiquetas_norm or "sold" in etiquetas_norm:
         status = "vendido"
-    elif "reservado" in etiquetas_norm:
+    elif "reservado" in etiquetas_norm or "reserved" in etiquetas_norm:
         status = "reservado"
-    elif status == "active":
+    elif status in {"archived", "draft"}:
+        pass  # ya es un estado no disponible; se conserva tal cual
+    elif _sin_stock(variant):
+        # Sólo si la tienda lleva inventario: con inventory_management vacío,
+        # la cantidad no significa nada.
+        status = "vendido"
+    else:
         status = "disponible"
 
     return Anuncio(
@@ -265,14 +301,18 @@ def search(
     category: str | None = None,
     query: str = "",
     max_price: float | None = None,
+    include_unavailable: bool = False,
     limit: int = 8,
 ) -> list[Anuncio]:
     """Filtro por categoría, texto y precio máximo.
 
     Deliberadamente no es un buscador semántico: el modelo ya interpreta lo que
     pide el cliente y llama con los filtros adecuados.
+
+    `include_unavailable` sirve para «¿sigue disponible el Defender?»: ahí hay
+    que encontrarlo aunque esté vendido, para poder decir que no.
     """
-    results = [a for a in anuncios if a.disponible]
+    results = list(anuncios) if include_unavailable else [a for a in anuncios if a.disponible]
 
     if category:
         wanted = _guess_category(category)
@@ -392,9 +432,13 @@ class CatalogService:
 
     async def _load_shopify(self) -> list[Anuncio]:
         settings = self._settings
+        # Sin filtro de estado a propósito: los archivados y borradores hacen
+        # falta para poder decir «no, ese ya se vendió» en lugar de «no
+        # encuentro ese anuncio», que es lo que oiría el cliente si sólo
+        # trajéramos los activos.
         url = (
             f"https://{settings.shopify_shop}/admin/api/{settings.shopify_api_version}"
-            f"/products.json?limit=250&status=active"
+            f"/products.json?limit=250"
         )
         headers = {"X-Shopify-Access-Token": settings.shopify_access_token}
         dominio = settings.shopify_public_domain or settings.shopify_shop

@@ -31,6 +31,16 @@ def test_la_comision_de_propiedades_esta_marcada_como_orientativa():
     assert "orientativo" in texto
 
 
+def test_la_financiacion_esta_cerrada_con_su_excepcion():
+    # "No hay financiación" a secas perdería la puerta abierta de los coches
+    # modernos; "se puede valorar" a secas sonaría a que sí la hay.
+    # Sin colapsar espacios, un simple reflow del Markdown rompería el test.
+    texto = " ".join(load_knowledge(KNOWLEDGE_DIR).lower().split())
+    assert "no ofrecemos financiación" in texto
+    assert "más moderno" in texto
+    assert "no es un sí" in texto
+
+
 def test_detecta_los_huecos_de_plantilla():
     # Las plantillas se entregan sin rellenar: el contador debe verlo, porque
     # /health lo usa para avisar de que el bot aún no sabe lo básico.

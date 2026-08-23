@@ -16,19 +16,22 @@ def _texto():
     return SYSTEM_PROMPT.format(business="Sidonia", knowledge="")
 
 
-def _valores_de_enum():
-    """Los enum de los esquemas también se citan entre backticks en el prompt."""
-    valores = set()
+def _vocabulario_de_los_esquemas():
+    """Todo lo citable entre backticks: parámetros y valores de enum."""
+    palabras = set()
     for tool in TOOLS:
-        for prop in tool["input_schema"]["properties"].values():
-            valores.update(prop.get("enum", []))
-    return valores
+        for nombre, prop in tool["input_schema"]["properties"].items():
+            palabras.add(nombre)
+            palabras.update(prop.get("enum", []))
+    return palabras
 
 
-def test_las_herramientas_que_nombra_el_prompt_existen():
+def test_el_prompt_no_cita_herramientas_ni_parametros_inexistentes():
+    # Un renombrado sin tocar el prompt es un fallo silencioso: el modelo
+    # intentaría llamar a algo que no existe.
     citadas = {c for c in re.findall(r"`(\w+)`", _texto()) if "_" in c}
-    inventadas = citadas - set(TOOL_NAMES) - _valores_de_enum()
-    assert not inventadas, f"El prompt cita herramientas inexistentes: {inventadas}"
+    inventadas = citadas - set(TOOL_NAMES) - _vocabulario_de_los_esquemas()
+    assert not inventadas, f"El prompt cita cosas que no existen: {inventadas}"
 
 
 def test_todas_las_herramientas_estan_documentadas_en_el_prompt():
@@ -70,6 +73,21 @@ def test_el_prompt_prohibe_confirmar_visitas_y_reservas():
     assert "Nunca confirmes una visita" in texto
     assert "no facilites datos bancarios" in texto.lower()
     assert "Nunca aceptes ni rechaces una oferta" in texto
+
+
+def test_el_prompt_trata_la_disponibilidad_como_pregunta_prioritaria():
+    texto = _texto()
+    assert "¿Sigue disponible?" in texto
+    assert "Nunca la respondas de memoria" in texto
+    assert "incluir_no_disponibles" in texto
+
+
+def test_el_prompt_ofrece_la_visita_sin_imponerla():
+    # La visita es la respuesta preferida a lo que no está publicado, pero no
+    # cuando el cliente sólo quiere un dato o está lejos.
+    texto = _texto()
+    assert "proponer una visita" in texto
+    assert "no empujes la visita" in texto.lower()
 
 
 def test_el_prompt_prohibe_mezclar_anuncios():

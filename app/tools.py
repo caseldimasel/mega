@@ -42,6 +42,16 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "number",
                     "description": "Presupuesto máximo en euros, si lo ha mencionado.",
                 },
+                "incluir_no_disponibles": {
+                    "type": "boolean",
+                    "description": (
+                        "Ponlo a true cuando el cliente pregunte por un activo "
+                        "concreto que puede estar ya vendido ('¿sigue disponible el "
+                        "Defender?'): así lo encuentras aunque no esté a la venta y "
+                        "puedes decirle que no. Déjalo en false cuando esté mirando "
+                        "opciones."
+                    ),
+                },
             },
             "required": [],
         },
@@ -49,11 +59,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "ver_anuncio",
         "description": (
-            "Devuelve la ficha completa de UN anuncio concreto. Es tu única fuente "
-            "válida para hablar de precio, año, kilometraje, eslora, superficie, "
+            "Devuelve la ficha completa de UN anuncio concreto, empezando por si "
+            "sigue disponible o no. Es tu única fuente válida para hablar de "
+            "disponibilidad, precio, año, kilometraje, eslora, superficie, "
             "equipamiento, estado o ubicación de ese activo. Consúltala siempre "
             "antes de dar cualquier dato: no respondas de memoria ni reutilices los "
-            "datos de otro anuncio, aunque sean unidades parecidas."
+            "datos de otro anuncio, aunque sean unidades parecidas. Encuentra "
+            "también los anuncios ya vendidos, para poder decir que lo están."
         ),
         "input_schema": {
             "type": "object",

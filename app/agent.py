@@ -194,6 +194,7 @@ class Agent:
                 category=args.get("categoria"),
                 query=args.get("consulta", "") or "",
                 max_price=args.get("precio_maximo"),
+                include_unavailable=bool(args.get("incluir_no_disponibles")),
             )
             if not anuncios:
                 return (

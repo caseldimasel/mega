@@ -62,7 +62,33 @@ pero no resuelve.
 Lo urgente:
 
 1. **Teléfono, dirección y horario** (`01-sidonia.md`).
-2. Financiación, transporte, garantías y parte de pago (`03-comprar-en-sidonia.md`).
+2. Transporte, garantías y parte de pago (`03-comprar-en-sidonia.md`).
+
+### «¿Sigue disponible?»
+
+Es la pregunta más frecuente y el asistente la responde con un sí o un no
+leídos de Shopify, nunca de memoria. Para que funcione, **el estado en Shopify
+tiene que reflejar la realidad**:
+
+| Cómo lo marcáis en Shopify | Qué responde |
+|---|---|
+| Etiqueta `vendido` | «Ese se vendió» + alternativas |
+| Etiqueta `reservado` | «Está reservado, hay una señal; puede liberarse» |
+| Producto archivado o borrador | «Ya no está a la venta» |
+| Stock a 0 *con* inventario activado | «Se vendió» |
+| Stock a 0 *sin* inventario activado | Sigue disponible (se ignora) |
+
+El catálogo se lee **sin filtrar por estado**, a propósito: si sólo trajéramos
+los productos activos, un coche vendido no aparecería y el bot diría «no
+encuentro ese anuncio» en lugar de «se vendió». La caché es de 5 minutos
+(`CATALOG_TTL_SECONDS`), así que marcar algo como vendido tarda como mucho eso
+en reflejarse.
+
+### Financiación
+
+**No hay.** La mayoría son coches muy antiguos y no son financiables. Si el
+coche es más moderno, el asistente dice que se puede *valorar* con el equipo —
+no que sí la haya. Nunca menciona entidades, plazos, cuotas ni tipos.
 
 ### La comisión
 
@@ -129,7 +155,13 @@ Sin Shopify, el bot usa `CATALOG_API_URL` y, en su defecto, `data/catalog.json`
 
 ## Preguntas pendientes y leads
 
-Cuando el asistente dice «se lo preguntamos al propietario», llama a
+Casi todo lo que preguntan está en la web. Cuando algo no está, la respuesta
+preferida es **proponer una visita**: con el propietario delante se resuelven
+todas las dudas de golpe. El asistente no la empuja cuando el cliente sólo
+quiere un dato, o cuando está lejos y necesita saberlo antes de desplazarse —
+ahí sí anota la consulta.
+
+Cuando dice «se lo preguntamos al propietario», llama a
 `anotar_pregunta_pendiente` y eso genera un aviso real:
 
 ```
@@ -249,7 +281,7 @@ en una app de pruebas.
 pytest
 ```
 
-50 pruebas sobre la lógica pura: firma del webhook, parseo de mensajes, troceo,
+62 pruebas sobre la lógica pura: firma del webhook, parseo de mensajes, troceo,
 mapeo de Shopify, filtros del catálogo, recorte del historial, construcción de
 los avisos al equipo, y coherencia entre el prompt y las herramientas (que el
 prompt no cite una herramienta que no existe, y que no haya herramientas que
