@@ -260,6 +260,39 @@ export SHOPIFY_PUBLIC_DOMAIN=sidonia.es
 ./scripts/deploy.sh
 ```
 
+### 3.5. Comprobar antes de desplegar
+
+```bash
+python scripts/preflight.py
+```
+
+Valida **de verdad** contra cada servicio, no sólo que las variables existan:
+llama a Meta con el token (y distingue el token temporal de 24 h, que es el
+error más común), carga el catálogo y cuenta lo que ve, hace una llamada real a
+Claude, y lista los huecos de `knowledge/`. Devuelve código de salida distinto
+de cero si algo impediría funcionar.
+
+También mide **la calidad de los datos**, que es lo que decide si el asistente
+puede responder o se queda en «lo consulto con el equipo»:
+
+```
+✅ Origen: shopify — 34 anuncios, 31 disponibles
+·  Por categoría: barco: 4, coche: 25, propiedad: 2
+·  Datos por anuncio (media): 6.2 características + descripción
+⚠️  22/31 anuncios sin ubicación — añade la etiqueta «ubicacion:Madrid»
+⚠️  3/31 anuncios casi sin información: el asistente no podrá responder mucho
+    más que el precio. Son los que conviene completar primero.
+```
+
+Para ver exactamente qué información tiene el asistente sobre un coche:
+
+```bash
+python scripts/preflight.py --anuncio REF-12
+```
+
+Vuelca la ficha tal y como la recibe el modelo. Es la forma más rápida de
+saber si el mapeo de Shopify está cogiendo bien vuestros datos.
+
 ### 4. Conectar el webhook
 
 En *WhatsApp → Configuration → Webhook*:
